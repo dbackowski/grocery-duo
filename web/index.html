@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2e7d32">
+<title>Grocery Duo</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<main id="welcome" hidden>
+  <h1>Grocery Duo</h1>
+  <form id="create">
+    <h2>Nowy dom</h2>
+    <input name="title" placeholder="np. Dom" maxlength="100" required>
+    <button>Utwórz</button>
+  </form>
+  <form id="join">
+    <h2>Mam kod zaproszenia</h2>
+    <input name="code" placeholder="np. ABCD2345" autocapitalize="characters" autocomplete="off" required>
+    <button>Dołącz</button>
+  </form>
+  <p id="welcome-error" class="error"></p>
+</main>
+
+<main id="home" hidden>
+  <header>
+    <select id="lists" aria-label="Lista"></select>
+    <button id="new-list" title="Nowa lista" aria-label="Nowa lista">＋</button>
+    <button id="menu" title="Więcej" aria-label="Więcej">⋯</button>
+  </header>
+  <form id="add">
+    <input name="product" placeholder="np. mleko, chleb, masło" autocomplete="off" required>
+    <button type="button" id="mic" class="secondary" aria-label="Dyktuj" title="Dyktuj" hidden>🎤</button>
+    <button>Dodaj</button>
+  </form>
+  <ul id="items"></ul>
+  <button id="clear" class="secondary" hidden></button>
+  <p id="status"></p>
+  <p id="busy" hidden>Czytam przepis…</p>
+</main>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2 id="hh-name"></h2>
+    <p>Kod zaproszenia: <strong id="hh-code"></strong><br>
+      <small>Podaj go drugiej osobie, żeby dołączyła do tego domu.</small></p>
+    <button id="from-recipe" type="button" class="secondary">Dodaj z przepisu (link)</button>
+    <button id="rename-list" type="button" class="secondary">Zmień nazwę listy</button>
+    <button id="delete-list" type="button" class="secondary danger">Usuń listę</button>
+    <button>Zamknij</button>
+  </form>
+</dialog>
+
+<dialog id="confirm">
+  <form method="dialog">
+    <h2>Dodać do listy?</h2>
+    <ul id="confirm-items"></ul>
+    <button value="add">Dodaj zaznaczone</button>
+    <button value="cancel" class="secondary">Anuluj</button>
+  </form>
+</dialog>
+
+<script src="/app.js"></script>
+</body>
+</html>

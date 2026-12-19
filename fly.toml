@@ -1,0 +1,28 @@
+# Fly.io config. Change `app` if the name is taken (`fly launch --no-deploy` picks one).
+
+app = 'grocery-duo'
+primary_region = 'fra'
+
+[build]
+
+[env]
+  DB_PATH = '/data/grocery.db'
+  # How many households may be created on this server. Raise to let friends join with their own.
+  MAX_HOUSEHOLDS = '1'
+
+# SQLite lives on one machine's volume: never scale above one machine.
+[mounts]
+  source = 'grocery_data'
+  destination = '/data'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Sleeps when nobody has the app open; wakes on the first request (~1 s).
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '256mb'
