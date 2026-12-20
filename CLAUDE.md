@@ -49,7 +49,7 @@ fly deploy
    albo link wklejony w menu ⋯ → `POST /api/recipe`. Serwer pobiera stronę przez `safeFetcher`
    (blokuje adresy prywatne i lokalne przy łączeniu, limit 15 s i 3 MB). Do Claude wysyła bloki
    JSON-LD z `recipeIngredient`, a gdy ich nie ma, tekst strony. Jeśli strona blokuje boty,
-   a udostępniony tekst ma treść, używa tego tekstu. Produkty z `staple: true` (sól, pieprz…)
+   a udostępniony tekst ma treść, używa tego tekstu. Produkty z `staple: true` (tylko woda, sól, pieprz i zwykły cukier; decyduje model)
    są w oknie potwierdzenia domyślnie odznaczone.
 4. Pomysły: zdjęcie przepisu (model z obsługą obrazów), kategorie według działów w sklepie,
    kopie zapasowe przez Litestream.
