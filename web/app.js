@@ -245,18 +245,14 @@ $('#mic').onclick = () => {
   listening.start();
 };
 
-// Long press (Android fires "contextmenu" for it; right click on desktop) edits an item.
-let editingId = null, lastLongPress = 0;
-$('#items').oncontextmenu = e => {
-  const item = st.records[e.target.closest('li')?.dataset.id];
-  if (!item) return;
-  e.preventDefault();
-  lastLongPress = Date.now();
+// The ✏️ button on an item opens the edit dialog (rename or delete).
+let editingId = null;
+function editItem(item) {
   editingId = item.id;
   $('#edit form').elements.product.value = item.data.name;
   $('#edit').returnValue = '';
   $('#edit').showModal();
-};
+}
 
 $('#edit').onclose = () => {
   const item = st.records[editingId], action = $('#edit').returnValue;
@@ -269,8 +265,8 @@ $('#edit').onclose = () => {
 $('#items').onclick = e => {
   const li = e.target.closest('li');
   const item = li && st.records[li.dataset.id];
-  if (!item || Date.now() - lastLongPress < 800) return; // the release of a long press is not a tap
-  if (e.target.matches('.remove')) put('item', item.id, item.data, true);
+  if (!item) return;
+  if (e.target.matches('.edit')) editItem(item);
   else put('item', item.id, { ...item.data, checked: !item.data.checked });
 };
 
@@ -315,7 +311,7 @@ function render() {
     <li data-id="${esc(i.id)}" class="${i.data.checked ? 'done' : ''}">
       <span class="box" aria-hidden="true">${i.data.checked ? '✓' : ''}</span>
       <span class="name">${esc(i.data.name)}</span>
-      <button class="remove" aria-label="Usuń">✕</button>
+      <button class="edit" aria-label="Edytuj">✏️</button>
     </li>`).join('');
   $('#clear').hidden = !done.length;
   $('#clear').textContent = `Usuń kupione (${done.length})`;
