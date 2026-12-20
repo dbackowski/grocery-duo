@@ -16,7 +16,7 @@ header { display: flex; gap: 8px; margin-bottom: 12px; position: sticky; top: 0;
 header select { flex: 1; min-width: 0; font-weight: 600; }
 header button { width: 48px; }
 ul { list-style: none; padding: 0; margin: 0 0 12px; }
-li { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; }
+li { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; -webkit-touch-callout: none; }
 li .box { width: 26px; height: 26px; border: 2px solid var(--accent); border-radius: 6px; display: grid; place-items: center; color: #fff; flex: none; }
 li.done .box { background: var(--accent); }
 li.done .name { text-decoration: line-through; color: var(--muted); }

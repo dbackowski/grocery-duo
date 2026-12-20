@@ -245,10 +245,31 @@ $('#mic').onclick = () => {
   listening.start();
 };
 
+// Long press (Android fires "contextmenu" for it; right click on desktop) edits an item.
+let editingId = null, lastLongPress = 0;
+$('#items').oncontextmenu = e => {
+  const item = st.records[e.target.closest('li')?.dataset.id];
+  if (!item) return;
+  e.preventDefault();
+  lastLongPress = Date.now();
+  editingId = item.id;
+  $('#edit form').elements.product.value = item.data.name;
+  $('#edit').returnValue = '';
+  $('#edit').showModal();
+};
+
+$('#edit').onclose = () => {
+  const item = st.records[editingId], action = $('#edit').returnValue;
+  const name = $('#edit form').elements.product.value.trim();
+  if (!item) return;
+  if (action === 'delete') put('item', item.id, item.data, true);
+  if (action === 'save' && name && name !== item.data.name) put('item', item.id, { ...item.data, name });
+};
+
 $('#items').onclick = e => {
   const li = e.target.closest('li');
   const item = li && st.records[li.dataset.id];
-  if (!item) return;
+  if (!item || Date.now() - lastLongPress < 800) return; // the release of a long press is not a tap
   if (e.target.matches('.remove')) put('item', item.id, item.data, true);
   else put('item', item.id, { ...item.data, checked: !item.data.checked });
 };

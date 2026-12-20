@@ -55,6 +55,16 @@
   </form>
 </dialog>
 
+<dialog id="edit">
+  <form method="dialog">
+    <h2>Edytuj produkt</h2>
+    <input name="product" maxlength="200" autocomplete="off" required aria-label="Nazwa produktu">
+    <button value="save">Zapisz</button>
+    <button value="delete" class="secondary danger" formnovalidate>Usuń</button>
+    <button value="cancel" class="secondary" formnovalidate>Anuluj</button>
+  </form>
+</dialog>
+
 <dialog id="confirm">
   <form method="dialog">
     <h2>Dodać do listy?</h2>
