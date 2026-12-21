@@ -133,12 +133,67 @@ $('#new-list').onclick = () => {
   if (name) newList(name);
 };
 
+// Units: a pattern, then either [size, base unit] or the Polish forms for 1, 2 and 5.
+const UNITS = [
+  ['kg', 1000, 'g'], ['dag', 10, 'g'], ['g', 1, 'g'],
+  ['l', 1000, 'ml'], ['cl', 10, 'ml'], ['ml', 1, 'ml'],
+  ['szt\\p{L}*', 'szt.', 'szt.', 'szt.'],
+  ['op(?:ak\\p{L}*)?', 'opakowanie', 'opakowania', 'opakowań'],
+  ['pacz\\p{L}*', 'paczka', 'paczki', 'paczek'],
+  ['łyżecz\\p{L}*', 'łyżeczka', 'łyżeczki', 'łyżeczek'],
+  ['łyż(?!ecz)\\p{L}*', 'łyżka', 'łyżki', 'łyżek'],
+  ['szklan\\p{L}*', 'szklanka', 'szklanki', 'szklanek'],
+  ['pusz\\p{L}*', 'puszka', 'puszki', 'puszek'],
+  ['słoi\\p{L}*', 'słoik', 'słoiki', 'słoików'],
+  ['butel\\p{L}*', 'butelka', 'butelki', 'butelek'],
+  ['kost\\p{L}*', 'kostka', 'kostki', 'kostek'],
+  ['ząb\\p{L}*', 'ząbek', 'ząbki', 'ząbków'],
+  ['pęcz\\p{L}*', 'pęczek', 'pęczki', 'pęczków'],
+  ['głów\\p{L}*', 'główka', 'główki', 'główek'],
+  ['liś\\p{L}*', 'liść', 'liście', 'liści'],
+  ['gałąz\\p{L}*', 'gałązka', 'gałązki', 'gałązek'],
+  ['plast\\p{L}*', 'plaster', 'plastry', 'plastrów'],
+  ['garś\\p{L}*', 'garść', 'garście', 'garści'],
+];
+
 // Amounts inside a product name: "mąka 1 kg", "jajka 10", "mleko 1 l + 200 ml".
 // Percentages stay ("śmietana 30%"): they tell products apart.
 const NUM = '(?:\\d+(?:[.,/–-]\\d+)?|[½¼¾])';
-const UNIT = '(?:kg|dag|g|ml|cl|l|szt|sztuk\\p{L}*|op|opak\\p{L}*|pacz\\p{L}*|łyż\\p{L}*|szklan\\p{L}*|pusz\\p{L}*|słoi\\p{L}*|butel\\p{L}*|kost\\p{L}*|ząb\\p{L}*|pęcz\\p{L}*)';
-const AMOUNT = new RegExp(`(?:^|\\s)(?:\\+\\s*)?${NUM}(?:\\s+${NUM})?(?:\\s*${UNIT}\\.?(?=\\s|$)|$)`, 'giu');
+const NUMS = `${NUM}(?:\\s*[½¼¾]|\\s+${NUM})?`; // "1 1/2", "1½"
+const AMOUNT = new RegExp(`(?:^|\\s)(?:\\+\\s*)?${NUMS}(?:\\s*(?:${UNITS.map(u => u[0]).join('|')})\\.?(?=\\s|$)|$)`, 'giu');
 const amountOf = name => (name.match(AMOUNT) || []).map(a => a.replace('+', '').trim()).join(' + ');
+
+// number reads "1,5", "1/2", "½", "1 1/2"; of a range ("2-3") it takes the larger end.
+function number(text) {
+  const whole = text.match(/^(\d+)\s*(\d+\/\d+|[½¼¾])$/);
+  if (whole && (/\s/.test(text) || !text.includes('/'))) return +whole[1] + number(whole[2]);
+  if (/\s/.test(text)) return NaN;
+  const half = { '½': 0.5, '¼': 0.25, '¾': 0.75 }[text];
+  if (half) return half;
+  const [a, b] = text.split('/');
+  return b ? a / b : +text.split(/[–-]/).at(-1).replace(',', '.');
+}
+
+// total adds up amounts and returns them as text ("1 l", "200 ml" → "1,2 l"),
+// or null when the units differ or one is not understood. A bare number means pieces.
+function total(...amounts) {
+  let sum = 0, base = null;
+  for (const part of amounts.join('+').split('+')) {
+    const [, nums, word] = part.trim().match(new RegExp(`^(${NUMS})\\s*(\\p{L}*)\\.?$`, 'u')) || [];
+    const unit = nums && UNITS.find(u => new RegExp(`^${u[0]}$`, 'iu').test(word || 'szt'));
+    if (!unit) return null;
+    const metric = typeof unit[1] === 'number', of = metric ? unit[2] : unit[1];
+    if (base && base.of !== of) return null;
+    base = { of, metric, unit };
+    sum += number(nums) * (metric ? unit[1] : 1);
+  }
+  if (!(sum > 0)) return null; // also NaN
+  const text = n => String(Math.round(n * 1000) / 1000).replace('.', ',');
+  if (base.metric) return sum >= 1000 ? `${text(sum / 1000)} ${base.of === 'g' ? 'kg' : 'l'}` : `${text(sum)} ${base.of}`;
+  const form = { one: 1, few: 2, many: 3, other: 2 }[new Intl.PluralRules('pl').select(sum)];
+  return `${text(sum)} ${base.unit[form]}`;
+}
+
 const withoutAmount = name => name.replace(AMOUNT, ' ').replace(/\s+/g, ' ').trim() || name.trim();
 const productOf = name => withoutAmount(name).toLowerCase();
 
@@ -319,6 +374,24 @@ async function parseSpoken(text) {
   return splitSpoken(text);
 }
 
+// matchItem finds what to do with a product that is already on the list as `same`.
+// The amount is only increased when the units add up; otherwise it is a separate item.
+function matchItem(i, same) {
+  const { name: old, checked: bought } = same.data;
+  const amount = i.amount ?? amountOf(i.name), measured = /[\d½¼¾]/.test(amount);
+  const row = { name: i.name, id: same.id, old, bought, update: null, action: 'add' };
+  if (bought) Object.assign(row, { update: i.name, label: 'Kup znowu' });
+  else if (!measured) row.action = 'skip'; // nothing to add to what is there
+  else if (!amountOf(old)) Object.assign(row, { update: `${old} ${amount}`, label: 'Dopisz ilość' });
+  else {
+    const sum = total(amountOf(old), amount);
+    if (sum) Object.assign(row, { update: `${withoutAmount(old)} ${sum}`, label: 'Zwiększ ilość' });
+  }
+  if (row.update) row.action = 'update';
+  if (i.staple) row.action = 'skip';
+  return row;
+}
+
 // confirmItems shows products to check before adding; staples start unchecked.
 // A product already on the list (matched by Claude, or by name here) gets a
 // choice instead: skip it, change the existing item, or add a separate one.
@@ -329,24 +402,25 @@ function confirmItems(items, title = 'Dodać do listy?') {
   confirming = items.map(i => typeof i === 'string' ? { name: i } : i).map(i => {
     const matched = st.records[i.existing_id];
     const byAI = matched && !matched.deleted && matched.data.list_id === st.list;
-    const same = byAI ? matched : onList(i.product || i.name);
+    let same = byAI ? matched : onList(i.product || i.name);
+    if (same) { // "mąka 1 kg" and "mąka 2 szklanki" can both be there: take the one that adds up
+      const amount = i.amount ?? amountOf(i.name), product = productOf(same.data.name);
+      same = itemsOf(st.list).find(o => !o.data.checked && !taken.has(o.id) && productOf(o.data.name) === product
+        && total(amountOf(o.data.name), amount)) || same;
+    }
     if (!same || taken.has(same.id)) return { name: i.name, staple: i.staple };
     taken.add(same.id);
-    const { name: old, checked: bought } = same.data;
-    const amount = i.amount ?? amountOf(i.name);
-    const more = (byAI && i.merged_name) || (amount ? old + (amountOf(old) ? ' + ' : ' ') + amount : old);
-    return { name: i.name, id: same.id, old, bought, update: bought ? i.name : more };
+    return matchItem(i, same);
   });
   $('#confirm h2').textContent = title;
   $('#confirm-items').innerHTML = confirming.map(i => i.id ? `
     <li class="same">
       <small>${i.bought ? 'Kupione wcześniej' : 'Na liście'}: <b>${esc(i.old)}</b></small>
-      <select aria-label="Co zrobić">
-        <option value="skip">Pomiń</option>
-        <option value="update">${i.bought ? 'Kup znowu' : 'Zwiększ ilość'}</option>
-        <option value="add">Dodaj osobno</option>
+      <select aria-label="Co zrobić">${[['update', i.update && i.label], ['add', 'Dodaj osobno'], ['skip', 'Pomiń']]
+        .filter(([, label]) => label)
+        .map(([v, label]) => `<option value="${v}" ${v === i.action ? 'selected' : ''}>${label}</option>`).join('')}
       </select>
-      <input value="${esc(i.name)}" aria-label="Produkt" disabled>
+      <input value="${esc(i.action === 'update' ? i.update : i.name)}" aria-label="Produkt" ${i.action === 'skip' ? 'disabled' : ''}>
     </li>` : `
     <li><input type="checkbox" ${i.staple ? '' : 'checked'} aria-label="Dodaj"><input value="${esc(i.name)}" aria-label="Produkt"></li>`).join('');
   $('#confirm').returnValue = '';

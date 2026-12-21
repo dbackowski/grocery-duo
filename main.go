@@ -591,17 +591,14 @@ func (s *server) departments(w http.ResponseWriter, r *http.Request, hh string) 
 const recipePrompt = `Dostajesz treść strony z przepisem (dane JSON-LD albo tekst strony) lub skopiowany tekst przepisu.
 Wypisz składniki jako pozycje listy zakupów.
 - product: produkt w mianowniku, bez ilości: "mąka pszenna", "jajka", "śmietana 30%"
-- amount: ilość z jednostką: "500 g", "3 szt.", "200 ml"; pusty tekst, gdy przepis jej nie podaje
+- amount: sama liczba i jednostka, bez nawiasów i opisów: "500 g", "200 ml", "3 szt.", "2 łyżki", "1 puszka"
+  - Produkty liczone na sztuki zawsze z "szt."; pusty tekst, gdy przepis nie podaje liczby ("do smaku", "szczypta")
 - Ten sam produkt użyty kilka razy połącz w jedną pozycję i zsumuj ilości, jeśli się da
 - staple: true wyłącznie dla wody, soli, pieprzu i zwykłego cukru; wszystko inne false (także cukier puder, cukier wanilinowy, olej, mąka, przyprawy)
 - match: jeśli dostajesz też listę zakupów, numer pozycji, która jest tym samym produktem; 0, gdy takiej nie ma
   - Ten sam produkt mimo innej odmiany, ilości lub marki: "jajka" = "jaja 10 szt.", "masło" = "masło extra"
   - Inny rodzaj to inny produkt: "mąka ziemniaczana" to nie "mąka pszenna", "mleko kokosowe" to nie "mleko"
   - Jedną pozycję z listy dopasuj najwyżej do jednego składnika
-- merged_name: gdy match > 0, nazwa z listy z ilością powiększoną o ilość z przepisu; w pozostałych przypadkach pusty tekst
-  - Zgodne jednostki zsumuj: "mleko 1 l" + 200 ml -> "mleko 1,2 l"
-  - Niezgodne wypisz obok siebie: "mąka 1 kg" + 2 szklanki -> "mąka 1 kg + 2 szklanki"
-  - Gdy lista nie podaje ilości, dopisz tę z przepisu: "mąka" + 500 g -> "mąka 500 g"
 - title: nazwa przepisu
 - Jeśli to nie jest przepis, zwróć pustą listę items
 - Lista zakupów służy tylko do dopasowania, nie wypisuj z niej składników
@@ -617,13 +614,12 @@ var recipeSchema = map[string]any{
 		"items": map[string]any{"type": "array", "items": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"product":     map[string]any{"type": "string"},
-				"amount":      map[string]any{"type": "string"},
-				"staple":      map[string]any{"type": "boolean"},
-				"match":       map[string]any{"type": "integer"},
-				"merged_name": map[string]any{"type": "string"},
+				"product": map[string]any{"type": "string"},
+				"amount":  map[string]any{"type": "string"},
+				"staple":  map[string]any{"type": "boolean"},
+				"match":   map[string]any{"type": "integer"},
 			},
-			"required":             []string{"product", "amount", "staple", "match", "merged_name"},
+			"required":             []string{"product", "amount", "staple", "match"},
 			"additionalProperties": false,
 		}},
 	},
@@ -640,7 +636,6 @@ type recipeItem struct {
 	Staple     bool   `json:"staple"`
 	Match      int    `json:"match,omitempty"`       // 1-based position on the list sent to Claude
 	ExistingID string `json:"existing_id,omitempty"` // the item already on the list
-	MergedName string `json:"merged_name,omitempty"` // its name with the recipe's amount added
 }
 
 // recipe turns a recipe link (or shared recipe text) into shopping items and
@@ -703,8 +698,6 @@ func (s *server) recipe(w http.ResponseWriter, r *http.Request, hh string) {
 		it.Name = strings.TrimSpace(it.Product + " " + it.Amount)
 		if it.Match > 0 && it.Match <= len(req.Existing) {
 			it.ExistingID = req.Existing[it.Match-1].ID
-		} else {
-			it.MergedName = ""
 		}
 		it.Match = 0
 	}

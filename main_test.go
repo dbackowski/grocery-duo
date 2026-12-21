@@ -209,9 +209,9 @@ func TestRecipe(t *testing.T) {
 		json.NewDecoder(r.Body).Decode(&req)
 		gotContent = req.Messages[0].Content
 		text := `{"title":"Naleśniki","items":[
-			{"product":"mąka pszenna","amount":"2 szklanki","staple":false,"match":2,"merged_name":"mąka 1 kg + 2 szklanki"},
-			{"product":"sól","amount":"","staple":true,"match":0,"merged_name":""},
-			{"product":"jajka","amount":"3 szt.","staple":false,"match":7,"merged_name":"zmyślone"}]}`
+			{"product":"mąka pszenna","amount":"2 szklanki","staple":false,"match":2},
+			{"product":"sól","amount":"","staple":true,"match":0},
+			{"product":"jajka","amount":"3 szt.","staple":false,"match":7}]}`
 		json.NewEncoder(w).Encode(map[string]any{"stop_reason": "end_turn",
 			"content": []map[string]string{{"type": "text", "text": text}}})
 	}))
@@ -236,7 +236,7 @@ func TestRecipe(t *testing.T) {
 		out.Items[0].Name != "mąka pszenna 2 szklanki" || out.Items[1].Name != "sól" {
 		t.Fatalf("recipe: %d %+v", res.StatusCode, out)
 	}
-	if out.Items[0].ExistingID != "" || out.Items[0].MergedName != "" {
+	if out.Items[0].ExistingID != "" {
 		t.Fatalf("no list sent, so nothing can match: %+v", out.Items[0])
 	}
 	if !strings.Contains(gotContent, "recipeIngredient") || strings.Contains(gotContent, "babci") {
@@ -252,10 +252,10 @@ func TestRecipe(t *testing.T) {
 	if !strings.Contains(gotContent, "1. mleko 1 l\n2. mąka 1 kg\n") || !strings.Contains(gotContent, "recipeIngredient") {
 		t.Fatalf("Claude should get the list and the recipe, got: %s", gotContent)
 	}
-	if len(out.Items) != 3 || out.Items[0].ExistingID != "b" || out.Items[0].MergedName != "mąka 1 kg + 2 szklanki" {
+	if len(out.Items) != 3 || out.Items[0].ExistingID != "b" {
 		t.Fatalf("match: %+v", out.Items)
 	}
-	if out.Items[1].ExistingID != "" || out.Items[2].ExistingID != "" || out.Items[2].MergedName != "" {
+	if out.Items[1].ExistingID != "" || out.Items[2].ExistingID != "" {
 		t.Fatalf("unmatched or out of range: %+v", out.Items[1:])
 	}
 
