@@ -130,12 +130,35 @@ $('#new-list').onclick = () => {
   if (name) newList(name);
 };
 
+// Amounts inside a product name: "mąka 1 kg", "jajka 10", "mleko 1 l + 200 ml".
+// Percentages stay ("śmietana 30%"): they tell products apart.
+const NUM = '(?:\\d+(?:[.,/–-]\\d+)?|[½¼¾])';
+const UNIT = '(?:kg|dag|g|ml|cl|l|szt|sztuk\\p{L}*|op|opak\\p{L}*|pacz\\p{L}*|łyż\\p{L}*|szklan\\p{L}*|pusz\\p{L}*|słoi\\p{L}*|butel\\p{L}*|kost\\p{L}*|ząb\\p{L}*|pęcz\\p{L}*)';
+const AMOUNT = new RegExp(`(?:^|\\s)(?:\\+\\s*)?${NUM}(?:\\s+${NUM})?(?:\\s*${UNIT}\\.?(?=\\s|$)|$)`, 'giu');
+const amountOf = name => (name.match(AMOUNT) || []).map(a => a.replace('+', '').trim()).join(' + ');
+const productOf = name => (name.replace(AMOUNT, ' ').replace(/\s+/g, ' ').trim() || name.trim()).toLowerCase();
+
+// onList finds the same product on the current list whatever its amount, preferring one still to buy.
+function onList(name) {
+  const same = itemsOf(st.list).filter(i => productOf(i.data.name) === productOf(name));
+  return same.find(i => !i.data.checked) || same[0];
+}
+
+const addItem = name => put('item', crypto.randomUUID(), { list_id: st.list, name, checked: false, added: Date.now() });
+
+// needItem puts an existing item (possibly bought before) back to buy under a new name.
+const needItem = (id, name) => put('item', id, { ...st.records[id].data, name, checked: false });
+
+// addNames adds products; for those already waiting on the list it asks what to do.
 function addNames(names) {
+  const ask = [];
   for (const name of names) {
-    const same = itemsOf(st.list).find(i => i.data.name.toLowerCase() === name.toLowerCase());
-    if (!same) put('item', crypto.randomUUID(), { list_id: st.list, name, checked: false, added: Date.now() });
-    else if (same.data.checked) put('item', same.id, { ...same.data, checked: false }); // bought before, needed again
+    const same = onList(name);
+    if (!same) addItem(name);
+    else if (same.data.checked) needItem(same.id, name);
+    else ask.push(name);
   }
+  confirmItems(ask, 'Już na liście');
 }
 
 $('#add').onsubmit = e => {
@@ -167,14 +190,46 @@ async function parseSpoken(text) {
 }
 
 // confirmItems shows products to check before adding; staples start unchecked.
+// A product already on the list (matched by Claude, or by name here) gets a
+// choice instead: skip it, change the existing item, or add a separate one.
+let confirming = [];
 function confirmItems(items, title = 'Dodać do listy?') {
   if (!items.length) return;
+  const taken = new Set(); // one item on the list can absorb only one product
+  confirming = items.map(i => typeof i === 'string' ? { name: i } : i).map(i => {
+    const matched = st.records[i.existing_id];
+    const byAI = matched && !matched.deleted && matched.data.list_id === st.list;
+    const same = byAI ? matched : onList(i.product || i.name);
+    if (!same || taken.has(same.id)) return { name: i.name, staple: i.staple };
+    taken.add(same.id);
+    const { name: old, checked: bought } = same.data;
+    const amount = i.amount ?? amountOf(i.name);
+    const more = (byAI && i.merged_name) || (amount ? old + (amountOf(old) ? ' + ' : ' ') + amount : old);
+    return { name: i.name, id: same.id, old, bought, update: bought ? i.name : more };
+  });
   $('#confirm h2').textContent = title;
-  $('#confirm-items').innerHTML = items.map(i => typeof i === 'string' ? { name: i } : i).map(i => `
+  $('#confirm-items').innerHTML = confirming.map(i => i.id ? `
+    <li class="same">
+      <small>${i.bought ? 'Kupione wcześniej' : 'Na liście'}: <b>${esc(i.old)}</b></small>
+      <select aria-label="Co zrobić">
+        <option value="skip">Pomiń</option>
+        <option value="update">${i.bought ? 'Kup znowu' : 'Zwiększ ilość'}</option>
+        <option value="add">Dodaj osobno</option>
+      </select>
+      <input value="${esc(i.name)}" aria-label="Produkt" disabled>
+    </li>` : `
     <li><input type="checkbox" ${i.staple ? '' : 'checked'} aria-label="Dodaj"><input value="${esc(i.name)}" aria-label="Produkt"></li>`).join('');
   $('#confirm').returnValue = '';
   $('#confirm').showModal();
 }
+
+$('#confirm-items').onchange = e => {
+  if (!e.target.matches('select')) return;
+  const li = e.target.closest('li'), i = confirming[[...li.parentNode.children].indexOf(li)];
+  const input = li.querySelector('input');
+  input.disabled = e.target.value === 'skip';
+  input.value = e.target.value === 'update' ? i.update : i.name;
+};
 
 const recipeErrors = {
   502: 'Nie udało się pobrać strony (część serwisów blokuje automaty). Zaznacz składniki na stronie, skopiuj i udostępnij je jako tekst.',
@@ -183,6 +238,7 @@ const recipeErrors = {
 };
 
 async function importRecipe(body) {
+  body.existing = itemsOf(st.list).map(i => ({ id: i.id, name: i.data.name }));
   $('#busy').hidden = false;
   try {
     const res = await fetch('/api/recipe', {
@@ -207,10 +263,17 @@ $('#from-recipe').onclick = () => {
 
 $('#confirm').onclose = () => {
   if ($('#confirm').returnValue !== 'add') return;
-  addNames([...$('#confirm-items').children]
-    .filter(li => li.children[0].checked)
-    .map(li => li.children[1].value.trim())
-    .filter(Boolean));
+  const plain = [];
+  [...$('#confirm-items').children].forEach((li, n) => {
+    const { id } = confirming[n];
+    const name = li.querySelector('input:not([type=checkbox])').value.trim();
+    const action = id ? li.querySelector('select').value : li.querySelector('[type=checkbox]').checked ? 'plain' : 'skip';
+    if (!name) return;
+    if (action === 'plain') plain.push(name);
+    if (action === 'update') needItem(id, name);
+    if (action === 'add') addItem(name);
+  });
+  addNames(plain);
 };
 
 let listening = null;

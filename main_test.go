@@ -208,8 +208,12 @@ func TestRecipe(t *testing.T) {
 		var req struct{ Messages []struct{ Content string } }
 		json.NewDecoder(r.Body).Decode(&req)
 		gotContent = req.Messages[0].Content
-		w.Write([]byte(`{"stop_reason":"end_turn","content":[{"type":"text","text":
-			"{\"title\":\"Naleśniki\",\"items\":[{\"name\":\"mąka pszenna 2 szklanki\",\"staple\":false},{\"name\":\"sól\",\"staple\":true}]}"}]}`))
+		text := `{"title":"Naleśniki","items":[
+			{"product":"mąka pszenna","amount":"2 szklanki","staple":false,"match":2,"merged_name":"mąka 1 kg + 2 szklanki"},
+			{"product":"sól","amount":"","staple":true,"match":0,"merged_name":""},
+			{"product":"jajka","amount":"3 szt.","staple":false,"match":7,"merged_name":"zmyślone"}]}`
+		json.NewEncoder(w).Encode(map[string]any{"stop_reason": "end_turn",
+			"content": []map[string]string{{"type": "text", "text": text}}})
 	}))
 	defer fake.Close()
 
@@ -222,19 +226,37 @@ func TestRecipe(t *testing.T) {
 	p.post("/api/households", map[string]string{"name": "Dom"})
 
 	res := p.post("/api/recipe", map[string]string{"url": page.URL + "/nalesniki"})
-	var out struct {
+	type result struct {
 		Title string
-		Items []struct {
-			Name   string
-			Staple bool
-		}
+		Items []recipeItem
 	}
+	var out result
 	json.NewDecoder(res.Body).Decode(&out)
-	if res.StatusCode != 200 || out.Title != "Naleśniki" || len(out.Items) != 2 || !out.Items[1].Staple {
+	if res.StatusCode != 200 || out.Title != "Naleśniki" || len(out.Items) != 3 || !out.Items[1].Staple ||
+		out.Items[0].Name != "mąka pszenna 2 szklanki" || out.Items[1].Name != "sól" {
 		t.Fatalf("recipe: %d %+v", res.StatusCode, out)
+	}
+	if out.Items[0].ExistingID != "" || out.Items[0].MergedName != "" {
+		t.Fatalf("no list sent, so nothing can match: %+v", out.Items[0])
 	}
 	if !strings.Contains(gotContent, "recipeIngredient") || strings.Contains(gotContent, "babci") {
 		t.Fatalf("Claude should get only the JSON-LD, got: %s", gotContent)
+	}
+
+	// With the current list: Claude sees it numbered, its match comes back as our id,
+	// and a position that is not on the list is dropped.
+	res = p.post("/api/recipe", map[string]any{"url": page.URL + "/nalesniki",
+		"existing": []map[string]string{{"id": "a", "name": "mleko 1 l"}, {"id": "b", "name": "mąka\n1 kg"}}})
+	out = result{}
+	json.NewDecoder(res.Body).Decode(&out)
+	if !strings.Contains(gotContent, "1. mleko 1 l\n2. mąka 1 kg\n") || !strings.Contains(gotContent, "recipeIngredient") {
+		t.Fatalf("Claude should get the list and the recipe, got: %s", gotContent)
+	}
+	if len(out.Items) != 3 || out.Items[0].ExistingID != "b" || out.Items[0].MergedName != "mąka 1 kg + 2 szklanki" {
+		t.Fatalf("match: %+v", out.Items)
+	}
+	if out.Items[1].ExistingID != "" || out.Items[2].ExistingID != "" || out.Items[2].MergedName != "" {
+		t.Fatalf("unmatched or out of range: %+v", out.Items[1:])
 	}
 
 	// A blocked page with only the link shared: error. With the recipe text shared too: use the text.

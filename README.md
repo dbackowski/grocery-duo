@@ -12,6 +12,7 @@ Grocery Duo to aplikacja webowa (PWA), którą instaluje się z Chrome na ekrani
 - **Offline:** zmiany zrobione bez zasięgu wyślą się same po jego odzyskaniu.
 - **Dyktowanie:** 🎤 przy polu dodawania. Wystarczy powiedzieć np. „masło oraz mąka 2 kg do tego jajka”, a Claude rozbije to na osobne produkty. Przed dodaniem pokazuje się okno, w którym można je poprawić albo pominąć.
 - **Lista z przepisu:** w przeglądarce wybierz „Udostępnij” → Grocery Duo albo wklej link w menu ⋯. Serwer pobiera stronę, Claude wyciąga składniki, a woda, sól, pieprz i zwykły cukier są domyślnie odznaczone.
+- **Bez duplikatów:** gdy produkt jest już na liście, aplikacja to pokaże i pozwoli go pominąć, zwiększyć ilość albo dodać osobno.
 
 ## Uruchomienie lokalnie
 

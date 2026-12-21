@@ -51,5 +51,12 @@ fly deploy
    JSON-LD z `recipeIngredient`, a gdy ich nie ma, tekst strony. Jeśli strona blokuje boty,
    a udostępniony tekst ma treść, używa tego tekstu. Produkty z `staple: true` (tylko woda, sól, pieprz i zwykły cukier; decyduje model)
    są w oknie potwierdzenia domyślnie odznaczone.
+   - **Składnik już na liście:** klient wysyła bieżącą listę w `existing: [{id, name}]`, Claude dostaje ją
+     ponumerowaną i zwraca `match` (numer albo 0) oraz `merged_name` (nazwa z powiększoną ilością), a serwer
+     sprawdza zakres i zamienia numer na `existing_id`. Schemat celowo jest stały: API kompiluje każdy nowy
+     schemat, więc `enum` z ID spowalniałby każdy import.
+   - Gdy Claude nic nie dopasuje (a także przy dyktowaniu i wpisywaniu), `onList` w `app.js` porównuje nazwy bez ilości.
+   - W oknie potwierdzenia taki produkt ma wybór: Pomiń (domyślnie), Zwiększ ilość / Kup znowu (zmienia istniejący
+     rekord) albo Dodaj osobno.
 4. Pomysły: zdjęcie przepisu (model z obsługą obrazów), kategorie według działów w sklepie,
    kopie zapasowe przez Litestream.

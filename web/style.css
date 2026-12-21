@@ -34,5 +34,10 @@ dialog strong { font-size: 1.4em; letter-spacing: 2px; user-select: all; }
 #confirm-items { margin: 0; }
 #confirm-items li { cursor: default; padding: 6px 0; gap: 8px; }
 #confirm-items input[type=checkbox] { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
+#confirm-items li.same { flex-wrap: wrap; }
+#confirm-items .same small { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#confirm-items .same select { padding: 6px 8px; }
+#confirm-items .same input { flex: 1 0 100%; }
+#confirm-items input:disabled { opacity: .5; }
 #busy { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); margin: 0; padding: 10px 18px;
   border-radius: 20px; background: var(--fg); color: var(--bg); animation: pulse 1s infinite alternate; }
