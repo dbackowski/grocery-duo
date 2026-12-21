@@ -27,6 +27,9 @@ PWA z polskim interfejsem, serwowana przez jeden program w Go z bazą SQLite, ho
 - **Offline:** `sw.js` serwuje aplikację z pamięci podręcznej (stale-while-revalidate).
   Nowa wersja aplikacji pojawia się przy kolejnym uruchomieniu.
 
+Produkty i listy są sortowane alfabetycznie (po polsku) dopiero w `render()`; kupione zostają na dole.
+Dodany lub zmieniony produkt jest przewijany na ekran i podświetlany (`putShown`).
+
 Dane produktu: `{list_id, name, checked, added}`. Dane listy: `{name, added}`.
 
 ## Polecenia

@@ -144,10 +144,19 @@ function onList(name) {
   return same.find(i => !i.data.checked) || same[0];
 }
 
-const addItem = name => put('item', crypto.randomUUID(), { list_id: st.list, name, checked: false, added: Date.now() });
+// putShown saves an item and points it out: sorted by name, it can land anywhere on the list.
+const FLASH = 2000; // ms, as long as the `flash` animation in style.css
+const flashed = {}; // item id → when it was highlighted
+function putShown(id, data) {
+  flashed[id] = Date.now();
+  put('item', id, data);
+  $(`#items [data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+
+const addItem = name => putShown(crypto.randomUUID(), { list_id: st.list, name, checked: false, added: Date.now() });
 
 // needItem puts an existing item (possibly bought before) back to buy under a new name.
-const needItem = (id, name) => put('item', id, { ...st.records[id].data, name, checked: false });
+const needItem = (id, name) => putShown(id, { ...st.records[id].data, name, checked: false });
 
 // addNames adds products; for those already waiting on the list it asks what to do.
 function addNames(names) {
@@ -166,7 +175,7 @@ $('#add').onsubmit = e => {
   const input = e.target.elements.product;
   addNames(input.value.split(',').map(s => s.trim()).filter(Boolean));
   input.value = '';
-  input.focus();
+  input.focus({ preventScroll: true }); // stay at the item just added
 };
 
 // Dictation: speech → products (Claude on the server, or simple rules as a
@@ -322,7 +331,7 @@ $('#edit').onclose = () => {
   const name = $('#edit form').elements.product.value.trim();
   if (!item) return;
   if (action === 'delete') put('item', item.id, item.data, true);
-  if (action === 'save' && name && name !== item.data.name) put('item', item.id, { ...item.data, name });
+  if (action === 'save' && name && name !== item.data.name) putShown(item.id, { ...item.data, name });
 };
 
 $('#items').onclick = e => {
@@ -356,6 +365,15 @@ $('#delete-list').onclick = () => {
 
 // --- render -----------------------------------------------------------------
 
+const collator = new Intl.Collator('pl'); // ł after l, ś after s
+const byName = (a, b) => collator.compare(a.data.name, b.data.name);
+
+// A sync redraws the list in the middle of the animation: the negative delay resumes it.
+function flash(id) {
+  const age = Date.now() - flashed[id];
+  return age < FLASH ? `style="animation: flash ${FLASH}ms -${age}ms"` : '';
+}
+
 function render() {
   $('#welcome').hidden = !!st.household;
   $('#home').hidden = !st.household;
@@ -364,14 +382,14 @@ function render() {
   const lists = live('list');
   if (!lists.some(l => l.id === st.list)) st.list = lists[0]?.id ?? null;
   $('#lists').innerHTML = lists.length
-    ? lists.map(l => `<option value="${esc(l.id)}" ${l.id === st.list ? 'selected' : ''}>${esc(l.data.name)}</option>`).join('')
+    ? lists.sort(byName).map(l => `<option value="${esc(l.id)}" ${l.id === st.list ? 'selected' : ''}>${esc(l.data.name)}</option>`).join('')
     : '<option>Brak list — dodaj ＋</option>';
   $('#add').elements.product.disabled = !st.list;
 
-  const items = itemsOf(st.list);
+  const items = itemsOf(st.list).sort(byName);
   const todo = items.filter(i => !i.data.checked), done = items.filter(i => i.data.checked);
   $('#items').innerHTML = [...todo, ...done].map(i => `
-    <li data-id="${esc(i.id)}" class="${i.data.checked ? 'done' : ''}">
+    <li data-id="${esc(i.id)}" class="${i.data.checked ? 'done' : ''}" ${flash(i.id)}>
       <span class="box" aria-hidden="true">${i.data.checked ? '✓' : ''}</span>
       <span class="name">${esc(i.data.name)}</span>
       <button class="edit" aria-label="Edytuj">✏️</button>

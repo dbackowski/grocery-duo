@@ -31,12 +31,12 @@
     <select id="lists" aria-label="Lista"></select>
     <button id="new-list" title="Nowa lista" aria-label="Nowa lista">＋</button>
     <button id="menu" title="Więcej" aria-label="Więcej">⋯</button>
+    <form id="add">
+      <input name="product" placeholder="np. mleko, chleb, masło" autocomplete="off" required>
+      <button type="button" id="mic" class="secondary" aria-label="Dyktuj" title="Dyktuj" hidden>🎤</button>
+      <button>Dodaj</button>
+    </form>
   </header>
-  <form id="add">
-    <input name="product" placeholder="np. mleko, chleb, masło" autocomplete="off" required>
-    <button type="button" id="mic" class="secondary" aria-label="Dyktuj" title="Dyktuj" hidden>🎤</button>
-    <button>Dodaj</button>
-  </form>
   <ul id="items"></ul>
   <button id="clear" class="secondary" hidden></button>
   <p id="status"></p>
