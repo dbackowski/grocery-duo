@@ -16,7 +16,7 @@ PWA z polskim interfejsem, serwowana przez jeden program w Go z bazą SQLite, ho
   dostaje długoterminowe ciasteczko HttpOnly; w bazie trzymamy tylko jego skrót sha256.
   `MAX_HOUSEHOLDS` (domyślnie 1) ogranicza zakładanie domów, a nieudane próby dołączenia
   są ograniczone do 20 na minutę.
-- **Synchronizacja:** serwer to prosty magazyn rekordów (tabela `records`: id, kind `list|item`,
+- **Synchronizacja:** serwer to prosty magazyn rekordów (tabela `records`: id, kind `list|item|dept`,
   `data` w JSON). Klient sam nadaje UUID, trzyma wszystko w localStorage i kolejkuje
   zmiany w `pending`. `POST /api/sync {since, changes}` zapisuje zmiany i zwraca
   wszystko z `rev > since`. Każdy dom ma własny, rosnący licznik `rev`.
@@ -27,8 +27,15 @@ PWA z polskim interfejsem, serwowana przez jeden program w Go z bazą SQLite, ho
 - **Offline:** `sw.js` serwuje aplikację z pamięci podręcznej (stale-while-revalidate).
   Nowa wersja aplikacji pojawia się przy kolejnym uruchomieniu.
 
-Produkty i listy są sortowane alfabetycznie (po polsku) dopiero w `render()`; kupione zostają na dole.
-Dodany lub zmieniony produkt jest przewijany na ekran i podświetlany (`putShown`).
+Produkty są w `render()` grupowane według działów, a w dziale sortowane alfabetycznie (po polsku); kupione
+zostają na dole, bez podziału. Dodany lub zmieniony produkt jest przewijany na ekran i podświetlany (`show`).
+
+**Działy:** klucze są w `DEPTS` w `app.js` (nazwy i kolejność) oraz w `departmentsSchema` w `main.go`, zmieniaj oba.
+Dział należy do nazwy produktu bez ilości, a nie do pozycji na liście: rekord kind `dept`, id `dept:<produkt>`,
+dane `{dept}`. Dzięki temu dom go pamięta, także offline, a zapis działu nie nadpisze odhaczenia z drugiego telefonu.
+Popularne produkty mają dział od razu, z wbudowanego słowniczka `COMMON` (rekord `dept` ma pierwszeństwo).
+Po każdej synchronizacji `classify` pyta o nieznane produkty `POST /api/departments` (Claude); ręczny wybór jest pod ✏️.
+Bez klucza AI nieznane produkty są w „Inne”, a gdy wszystkie produkty tam są, lista nie ma nagłówków.
 
 Dane produktu: `{list_id, name, checked, added}`. Dane listy: `{name, added}`.
 
@@ -61,5 +68,6 @@ fly deploy
    - Gdy Claude nic nie dopasuje (a także przy dyktowaniu i wpisywaniu), `onList` w `app.js` porównuje nazwy bez ilości.
    - W oknie potwierdzenia taki produkt ma wybór: Pomiń (domyślnie), Zwiększ ilość / Kup znowu (zmienia istniejący
      rekord) albo Dodaj osobno.
-4. Pomysły: zdjęcie przepisu (model z obsługą obrazów), kategorie według działów w sklepie,
+4. Działy sklepu, gotowe (opis wyżej).
+5. Pomysły: zdjęcie przepisu (model z obsługą obrazów),
    kopie zapasowe przez Litestream.

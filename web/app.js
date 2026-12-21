@@ -50,6 +50,7 @@ async function sync() {
     st.rev = out.rev;
     online = true;
     save();
+    classify();
   } catch {
     online = false;
   } finally {
@@ -144,14 +145,95 @@ function onList(name) {
   return same.find(i => !i.data.checked) || same[0];
 }
 
-// putShown saves an item and points it out: sorted by name, it can land anywhere on the list.
+// Departments in the order of a walk through the shop. The keys are also in main.go.
+const DEPTS = {
+  warzywa: '🥦 Warzywa i owoce',
+  pieczywo: '🥖 Pieczywo',
+  mieso: '🥩 Mięso, wędliny i ryby',
+  nabial: '🥛 Nabiał i jajka',
+  sypkie: '🍝 Sypkie i do pieczenia',
+  przyprawy: '🥫 Konserwy, sosy, przyprawy',
+  chemia: '🧴 Chemia i higiena',
+  inne: '📦 Inne',
+};
+
+// Common products, so new ones are grouped at once and without a signal. Only whole
+// names count ("masło orzechowe" is not "masło"); Claude handles the rest.
+const COMMON = new Map(Object.entries({
+  warzywa: `ziemniaki, ziemniak, pomidory, pomidor, pomidorki koktajlowe, ogórki, ogórek, ogórek zielony, papryka, papryka czerwona,
+    cebula, cebula czerwona, czosnek, por, seler, pietruszka, marchew, marchewka, marchewki, buraki, kapusta, kapusta pekińska,
+    kalafior, brokuł, brokuły, cukinia, bakłażan, dynia, sałata, sałata lodowa, rukola, szpinak, rzodkiewka, rzodkiewki,
+    szczypiorek, koperek, natka pietruszki, bazylia, kolendra, mięta, imbir, pieczarki, fasolka szparagowa, awokado, jabłka, jabłko,
+    banany, banan, gruszki, gruszka, cytryna, cytryny, limonka, limonki, pomarańcze, pomarańcza, mandarynki, winogrona, truskawki,
+    maliny, borówki, śliwki, arbuz, kiwi, mango, ananas, włoszczyzna`,
+  pieczywo: 'chleb, chleb żytni, chleb razowy, chleb tostowy, bułki, bułka, bułeczki, kajzerki, bagietka, rogale, chałka, tortilla, tortille, pączki, drożdżówka, drożdżówki',
+  mieso: `mięso, mięso mielone, kurczak, pierś z kurczaka, filet z kurczaka, udka z kurczaka, indyk, schab, karkówka, wołowina, wieprzowina,
+    boczek, szynka, kiełbasa, kabanosy, parówki, salami, pasztet, wędlina, ryba, łosoś, łosoś wędzony, dorsz, śledzie, makrela wędzona, krewetki`,
+  nabial: `mleko, masło, jajka, jaja, jajko, ser, ser żółty, ser biały, twaróg, serek wiejski, mozzarella, feta, parmezan, mascarpone, ricotta,
+    jogurt, jogurty, jogurt naturalny, jogurt grecki, kefir, maślanka, śmietana, śmietana 12%, śmietana 18%, śmietana 30%, śmietanka,
+    śmietanka 30%, margaryna, drożdże, tofu, mleko owsiane`,
+  sypkie: `mąka, mąka pszenna, mąka ziemniaczana, mąka żytnia, cukier, cukier puder, cukier wanilinowy, cukier waniliowy, ryż, kasza,
+    kasza gryczana, kasza jaglana, kasza manna, makaron, spaghetti, płatki owsiane, płatki kukurydziane, płatki śniadaniowe, musli,
+    bułka tarta, proszek do pieczenia, soda oczyszczona, kakao, żelatyna, budyń, kisiel, rodzynki, orzechy włoskie, migdały,
+    słonecznik, kawa, herbata`,
+  przyprawy: `sól, pieprz, papryka słodka, papryka ostra, oregano, cynamon, kurkuma, liść laurowy, ziele angielskie, olej, olej rzepakowy,
+    oliwa, oliwa z oliwek, ocet, sos sojowy, ketchup, musztarda, majonez, koncentrat pomidorowy, passata, passata pomidorowa,
+    pomidory w puszce, pomidory krojone, kukurydza, groszek, ciecierzyca, fasola czerwona, tuńczyk, oliwki, ogórki kiszone, ogórki konserwowe,
+    dżem, miód, masło orzechowe`,
+  chemia: `papier toaletowy, ręczniki papierowe, ręcznik papierowy, chusteczki, mydło, szampon, żel pod prysznic, pasta do zębów,
+    płyn do naczyń, tabletki do zmywarki, proszek do prania, płyn do prania, płyn do płukania, płyn do szyb, worki na śmieci, gąbki, dezodorant, podpaski, pieluchy`,
+  inne: `woda, woda gazowana, woda niegazowana, sok, sok pomarańczowy, sok jabłkowy, cola, piwo, wino, czekolada, ciastka, cukierki,
+    baton, batony, chipsy, paluszki, lody, żelki, baterie, karma dla kota, karma dla psa, folia aluminiowa, papier do pieczenia`,
+}).flatMap(([dept, names]) => names.split(',').map(n => [n.trim(), dept])));
+
+// A product's department is a record of its own, keyed by the product name, so
+// both phones remember it for next time, also offline.
+const deptId = product => 'dept:' + [...product].slice(0, 45).join(''); // the server takes ids up to 200 bytes
+const deptOf = product => {
+  const dept = st.records[deptId(product)]?.data.dept ?? COMMON.get(product);
+  return DEPTS[dept] ? dept : null;
+};
+
+// classify asks Claude about products to buy that have no department yet. It runs
+// after every sync, so failures and products added offline are picked up later.
+let classifying = false, noAI = false;
+const asked = new Set();
+async function classify() {
+  if (classifying || noAI) return;
+  const names = [...new Set(live('item').filter(i => !i.data.checked).map(i => productOf(i.data.name)))]
+    .filter(n => !deptOf(n) && !asked.has(n)).slice(0, 100);
+  if (!names.length) return;
+  classifying = true;
+  try {
+    const res = await fetch('/api/departments', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ names }), signal: AbortSignal.timeout(35000),
+    });
+    noAI = res.status === 501;
+    if (!res.ok) return;
+    const { departments } = await res.json();
+    names.forEach(n => asked.add(n));
+    classifying = false; // the changes below sync, which asks about anything added meanwhile
+    const found = Object.entries(departments).filter(([n]) => !deptOf(n)); // unless set by hand meanwhile
+    const moved = Object.keys(flashed).filter(id => Date.now() - flashed[id] < 5000
+      && found.some(([n]) => n === productOf(st.records[id]?.data.name ?? '')));
+    const save = () => found.forEach(([n, dept]) => put('dept', deptId(n), { dept }));
+    if (moved.length) show(moved, save); // just added and now jumping to its department
+    else save();
+  } catch {} finally {
+    classifying = false;
+  }
+}
+
+// show makes a change and points out the items it touched: they can land anywhere on the list.
 const FLASH = 2000; // ms, as long as the `flash` animation in style.css
 const flashed = {}; // item id → when it was highlighted
-function putShown(id, data) {
-  flashed[id] = Date.now();
-  put('item', id, data);
-  $(`#items [data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+function show(ids, change) {
+  for (const id of ids) flashed[id] = Date.now();
+  change();
+  $(`#items [data-id="${CSS.escape(ids.at(-1))}"]`)?.scrollIntoView({ block: 'nearest' });
 }
+const putShown = (id, data) => show([id], () => put('item', id, data));
 
 const addItem = name => putShown(crypto.randomUUID(), { list_id: st.list, name, checked: false, added: Date.now() });
 
@@ -317,10 +399,12 @@ $('#mic').onclick = () => {
   listening.start();
 };
 
-// The ✏️ button on an item opens the edit dialog (rename or delete).
-let editingId = null;
+// The ✏️ button on an item opens the edit dialog (rename, change department or delete).
+$('#edit form').elements.dept.innerHTML = Object.entries(DEPTS).map(([k, name]) => `<option value="${k}">${name}</option>`).join('');
+let editingId = null, editingDept = null;
 function editItem(item) {
   editingId = item.id;
+  $('#edit form').elements.dept.value = editingDept = deptOf(productOf(item.data.name)) || 'inne';
   $('#edit form').elements.product.value = item.data.name;
   $('#edit').returnValue = '';
   $('#edit').showModal();
@@ -331,7 +415,11 @@ $('#edit').onclose = () => {
   const name = $('#edit form').elements.product.value.trim();
   if (!item) return;
   if (action === 'delete') put('item', item.id, item.data, true);
-  if (action === 'save' && name && name !== item.data.name) putShown(item.id, { ...item.data, name });
+  if (action !== 'save' || !name) return;
+  if (name !== item.data.name) putShown(item.id, { ...item.data, name });
+  // Only a choice made by hand: a mere rename gets its department from the new name.
+  const dept = $('#edit form').elements.dept.value;
+  if (dept !== editingDept) show([item.id], () => put('dept', deptId(productOf(name)), { dept }));
 };
 
 $('#items').onclick = e => {
@@ -388,12 +476,18 @@ function render() {
 
   const items = itemsOf(st.list).sort(byName);
   const todo = items.filter(i => !i.data.checked), done = items.filter(i => i.data.checked);
-  $('#items').innerHTML = [...todo, ...done].map(i => `
+  const row = i => `
     <li data-id="${esc(i.id)}" class="${i.data.checked ? 'done' : ''}" ${flash(i.id)}>
       <span class="box" aria-hidden="true">${i.data.checked ? '✓' : ''}</span>
       <span class="name">${esc(i.data.name)}</span>
       <button class="edit" aria-label="Edytuj">✏️</button>
-    </li>`).join('');
+    </li>`;
+  const depts = new Map(todo.map(i => [i, deptOf(productOf(i.data.name)) || 'inne']));
+  const groups = Object.keys(DEPTS).map(d => [DEPTS[d], todo.filter(i => depts.get(i) === d)]);
+  if ([...depts.values()].some(d => d !== 'inne')) groups.push(['Kupione', done]);
+  else groups.splice(0, Infinity, ['', [...todo, ...done]]); // nothing sorted into departments: a plain list
+  $('#items').innerHTML = groups.filter(([, list]) => list.length)
+    .map(([name, list]) => (name && `<li class="dept">${name}</li>`) + list.map(row).join('')).join('');
   $('#clear').hidden = !done.length;
   $('#clear').textContent = `Usuń kupione (${done.length})`;
 

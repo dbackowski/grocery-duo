@@ -9,6 +9,7 @@ Grocery Duo to aplikacja webowa (PWA), którą instaluje się z Chrome na ekrani
 - **Wspólne listy:** jeden dom, dowolnie wiele list i osób. Druga osoba dołącza kodem zaproszenia.
 - **Synchronizacja na żywo:** dodanie, odhaczenie albo usunięcie produktu od razu pojawia się u pozostałych.
 - **Edycja:** przycisk ✏️ przy produkcie pozwala zmienić jego nazwę albo go usunąć.
+- **Działy sklepu:** lista jest pogrupowana w kolejności chodzenia po sklepie. Popularne produkty mają dział od razu, także offline, a pozostałym dobiera go Claude. Można go zmienić pod ✏️, a aplikacja zapamięta zmianę.
 - **Offline:** zmiany zrobione bez zasięgu wyślą się same po jego odzyskaniu.
 - **Dyktowanie:** 🎤 przy polu dodawania. Wystarczy powiedzieć np. „masło oraz mąka 2 kg do tego jajka”, a Claude rozbije to na osobne produkty. Przed dodaniem pokazuje się okno, w którym można je poprawić albo pominąć.
 - **Lista z przepisu:** w przeglądarce wybierz „Udostępnij” → Grocery Duo albo wklej link w menu ⋯. Serwer pobiera stronę, Claude wyciąga składniki, a woda, sól, pieprz i zwykły cukier są domyślnie odznaczone.
@@ -22,7 +23,7 @@ Wymagane jest Go 1.26 lub nowsze.
 go run .
 ```
 
-Aplikacja będzie dostępna pod adresem http://localhost:8080, a dane trafią do pliku `grocery.db`. Dyktowanie i przepisy przez Claude działają tylko z ustawionym kluczem `ANTHROPIC_API_KEY`. Bez niego dyktowanie dzieli tekst prostymi regułami, a import przepisów jest niedostępny.
+Aplikacja będzie dostępna pod adresem http://localhost:8080, a dane trafią do pliku `grocery.db`. Dyktowanie i przepisy przez Claude działają tylko z ustawionym kluczem `ANTHROPIC_API_KEY`. Bez niego dyktowanie dzieli tekst prostymi regułami, import przepisów jest niedostępny, a działy mniej popularnych produktów trzeba ustawiać ręcznie.
 
 Testy:
 
@@ -37,7 +38,7 @@ go test ./...
 | `PORT` | `8080` | Port serwera HTTP |
 | `DB_PATH` | `grocery.db` | Ścieżka do pliku bazy SQLite |
 | `MAX_HOUSEHOLDS` | `1` | Ile domów można założyć na serwerze. Po założeniu Waszego nikt obcy nie założy kolejnego. |
-| `ANTHROPIC_API_KEY` | brak | Klucz do API Claude (dyktowanie i przepisy) |
+| `ANTHROPIC_API_KEY` | brak | Klucz do API Claude (dyktowanie, przepisy i działy) |
 
 ## Wdrożenie na Fly.io
 

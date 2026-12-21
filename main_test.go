@@ -277,3 +277,43 @@ func TestRecipe(t *testing.T) {
 		t.Fatal("file:// must be refused")
 	}
 }
+
+func TestDepartments(t *testing.T) {
+	var gotContent string
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Messages []struct{ Content string } }
+		json.NewDecoder(r.Body).Decode(&req)
+		gotContent = req.Messages[0].Content
+		text := `{"items":[{"n":2,"department":"sypkie"},{"n":1,"department":"nabial"},{"n":9,"department":"chemia"}]}`
+		json.NewEncoder(w).Encode(map[string]any{"stop_reason": "end_turn",
+			"content": []map[string]string{{"type": "text", "text": text}}})
+	}))
+	defer fake.Close()
+
+	db, _ := openDB(filepath.Join(t.TempDir(), "t.db"))
+	s := &server{db: db, maxHouseholds: 1, anthropicURL: fake.URL, anthropicKey: "k"}
+	ts := httptest.NewServer(s.routes())
+	defer ts.Close()
+	p := &phone{t: t, url: ts.URL}
+	p.post("/api/households", map[string]string{"name": "Dom"})
+
+	res := p.post("/api/departments", map[string]any{"names": []string{"mleko", "mąka\npszenna", "coś"}})
+	var out struct{ Departments map[string]string }
+	json.NewDecoder(res.Body).Decode(&out)
+	if gotContent != "1. mleko\n2. mąka pszenna\n3. coś\n" {
+		t.Fatalf("Claude got %q", gotContent)
+	}
+	if len(out.Departments) != 2 || out.Departments["mleko"] != "nabial" || out.Departments["mąka\npszenna"] != "sypkie" {
+		t.Fatalf("departments: %d %v", res.StatusCode, out.Departments)
+	}
+	if res := p.post("/api/departments", map[string]any{"names": []string{}}); res.StatusCode != 400 {
+		t.Fatalf("no names: want 400, got %d", res.StatusCode)
+	}
+
+	// A product's department syncs like any other record.
+	now := time.Now().UnixMilli()
+	_, got := p.sync(0, record{ID: "dept:mąka pszenna", Kind: "dept", Data: json.RawMessage(`{"dept":"sypkie"}`), UpdatedAt: now})
+	if len(got) != 1 || got[0].ID != "dept:mąka pszenna" || got[0].Kind != "dept" {
+		t.Fatalf("dept record: %+v", got)
+	}
+}
