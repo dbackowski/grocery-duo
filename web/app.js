@@ -26,13 +26,14 @@ const itemsOf = listId => live('item').filter(i => i.data.list_id === listId);
 
 // --- sync -------------------------------------------------------------------
 
+const BATCH = 500; // the server takes no more changes at once
 let syncing = false, again = false;
 async function sync() {
   if (!st.household) return;
   if (syncing) { again = true; return; }
   syncing = true;
   try {
-    const sent = Object.values(st.pending);
+    const sent = Object.values(st.pending).slice(0, BATCH);
     const res = await fetch('/api/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -47,6 +48,7 @@ async function sync() {
       const mine = st.records[r.id];
       if (!mine || r.updated_at >= mine.updated_at) st.records[r.id] = r;
     }
+    if (sent.length === BATCH) again = true; // there may be more
     st.rev = out.rev;
     online = true;
     save();
@@ -137,7 +139,8 @@ const NUM = '(?:\\d+(?:[.,/–-]\\d+)?|[½¼¾])';
 const UNIT = '(?:kg|dag|g|ml|cl|l|szt|sztuk\\p{L}*|op|opak\\p{L}*|pacz\\p{L}*|łyż\\p{L}*|szklan\\p{L}*|pusz\\p{L}*|słoi\\p{L}*|butel\\p{L}*|kost\\p{L}*|ząb\\p{L}*|pęcz\\p{L}*)';
 const AMOUNT = new RegExp(`(?:^|\\s)(?:\\+\\s*)?${NUM}(?:\\s+${NUM})?(?:\\s*${UNIT}\\.?(?=\\s|$)|$)`, 'giu');
 const amountOf = name => (name.match(AMOUNT) || []).map(a => a.replace('+', '').trim()).join(' + ');
-const productOf = name => (name.replace(AMOUNT, ' ').replace(/\s+/g, ' ').trim() || name.trim()).toLowerCase();
+const withoutAmount = name => name.replace(AMOUNT, ' ').replace(/\s+/g, ' ').trim() || name.trim();
+const productOf = name => withoutAmount(name).toLowerCase();
 
 // onList finds the same product on the current list whatever its amount, preferring one still to buy.
 function onList(name) {
@@ -255,9 +258,45 @@ function addNames(names) {
 $('#add').onsubmit = e => {
   e.preventDefault();
   const input = e.target.elements.product;
-  addNames(input.value.split(',').map(s => s.trim()).filter(Boolean));
+  const names = input.value.split(',').map(s => s.trim()).filter(Boolean);
   input.value = '';
+  suggest();
+  addNames(names);
   input.focus({ preventScroll: true }); // stay at the item just added
+};
+
+// Suggestions while typing: everything ever on the lists (deleted items stay in
+// st.records), most often first, then common products. Accents are optional.
+const plain = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '');
+function suggest() {
+  const typed = $('#add').elements.product.value.split(',').at(-1).trim();
+  const q = plain(typed), found = new Map(); // product → { name, count }
+  if (q.length >= 2) {
+    const add = (name, count) => {
+      const product = productOf(name), p = plain(product);
+      if (product === typed.toLowerCase() || !(p.startsWith(q) || p.includes(' ' + q))) return;
+      const seen = found.get(product);
+      if (seen) seen.count += count;
+      else found.set(product, { name: withoutAmount(name), count, start: p.startsWith(q) });
+    };
+    for (const r of Object.values(st.records)) if (r.kind === 'item') add(r.data.name, 1);
+    for (const name of COMMON.keys()) add(name, 0);
+  }
+  const best = [...found.values()]
+    .sort((a, b) => b.count - a.count || b.start - a.start || collator.compare(a.name, b.name)).slice(0, 6);
+  $('#suggest').hidden = !best.length;
+  $('#suggest').innerHTML = best.map(s => `<button type="button" class="secondary">${esc(s.name)}</button>`).join('');
+  $('#suggest').scrollLeft = 0;
+}
+$('#add').elements.product.oninput = suggest;
+$('#suggest').onpointerdown = e => e.preventDefault(); // keep the keyboard open
+$('#suggest').onclick = e => {
+  if (!e.target.matches('button')) return;
+  const input = $('#add').elements.product;
+  const before = input.value.split(',').slice(0, -1).map(s => s.trim());
+  input.value = [...before, e.target.textContent].join(', ') + ' '; // ready for an amount or a comma
+  input.focus({ preventScroll: true });
+  suggest();
 };
 
 // Dictation: speech → products (Claude on the server, or simple rules as a
@@ -399,6 +438,33 @@ $('#mic').onclick = () => {
   listening.start();
 };
 
+// toast shows a short message at the bottom, with an undo button when there is something to undo.
+let undo = null, toastTimer;
+function toast(text, onUndo = null) {
+  undo = onUndo;
+  $('#toast span').textContent = text;
+  $('#toast button').hidden = !undo;
+  $('#toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('#toast').hidden = true, undo ? 8000 : 3000);
+}
+$('#toast button').onclick = () => {
+  $('#toast').hidden = true;
+  undo?.();
+  undo = null;
+};
+
+// remove deletes records and offers to bring them back.
+function remove(records, text) {
+  for (const r of records) put(r.kind, r.id, r.data, true);
+  toast(text, () => {
+    for (const r of records) {
+      if (r.kind === 'list') st.list = r.id;
+      put(r.kind, r.id, r.data);
+    }
+  });
+}
+
 // The ✏️ button on an item opens the edit dialog (rename, change department or delete).
 $('#edit form').elements.dept.innerHTML = Object.entries(DEPTS).map(([k, name]) => `<option value="${k}">${name}</option>`).join('');
 let editingId = null, editingDept = null;
@@ -414,7 +480,7 @@ $('#edit').onclose = () => {
   const item = st.records[editingId], action = $('#edit').returnValue;
   const name = $('#edit form').elements.product.value.trim();
   if (!item) return;
-  if (action === 'delete') put('item', item.id, item.data, true);
+  if (action === 'delete') remove([item], `Usunięto: ${item.data.name}`);
   if (action !== 'save' || !name) return;
   if (name !== item.data.name) putShown(item.id, { ...item.data, name });
   // Only a choice made by hand: a mere rename gets its department from the new name.
@@ -431,7 +497,8 @@ $('#items').onclick = e => {
 };
 
 $('#clear').onclick = () => {
-  for (const i of itemsOf(st.list).filter(i => i.data.checked)) put('item', i.id, i.data, true);
+  const done = itemsOf(st.list).filter(i => i.data.checked);
+  remove(done, `Usunięto kupione (${done.length})`);
 };
 
 $('#menu').onclick = () => $('#settings').showModal();
@@ -446,10 +513,42 @@ $('#rename-list').onclick = () => {
 $('#delete-list').onclick = () => {
   const list = st.records[st.list];
   if (!list || !confirm(`Usunąć listę „${list.data.name}” razem z produktami?`)) return;
-  for (const i of itemsOf(list.id)) put('item', i.id, i.data, true);
-  put('list', list.id, list.data, true);
+  remove([list, ...itemsOf(list.id)], `Usunięto listę „${list.data.name}”`);
   $('#settings').close();
 };
+
+// Shop mode (🛒) keeps the screen on. The browser drops the lock whenever the app
+// is hidden, so it is taken again on return. Half an hour without a touch ends it,
+// in case it was left on by mistake.
+let shopping = false, lock = null, idle;
+$('#shop').hidden = !navigator.wakeLock;
+function setShopping(on) {
+  shopping = on;
+  $('#shop').classList.toggle('on', on);
+  $('#shop').setAttribute('aria-pressed', on);
+  clearTimeout(idle);
+  if (on) idle = setTimeout(setShopping, 30 * 60 * 1000, false);
+  else { lock?.release(); lock = null; }
+}
+async function keepAwake() {
+  try {
+    const got = await navigator.wakeLock.request('screen');
+    lock?.release();
+    lock = got;
+    if (!shopping) setShopping(false); // switched off while waiting
+    return true;
+  } catch {
+    if (document.visibilityState === 'visible') setShopping(false); // e.g. battery saver
+    return false;
+  }
+}
+$('#shop').onclick = async () => {
+  setShopping(!shopping);
+  if (!shopping) return toast('Ekran będzie się wygaszał jak zwykle');
+  toast(await keepAwake() ? 'Ekran nie będzie się wygaszał' : 'Telefon nie pozwolił zablokować wygaszania (oszczędzanie baterii?)');
+};
+document.addEventListener('pointerdown', () => { if (shopping) setShopping(true); });
+document.addEventListener('visibilitychange', () => { if (shopping && document.visibilityState === 'visible') keepAwake(); });
 
 // --- render -----------------------------------------------------------------
 

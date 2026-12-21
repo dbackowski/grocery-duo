@@ -29,17 +29,20 @@
 <main id="home" hidden>
   <header>
     <select id="lists" aria-label="Lista"></select>
+    <button id="shop" class="secondary" title="Nie wygaszaj ekranu" aria-label="Nie wygaszaj ekranu" aria-pressed="false" hidden>🛒</button>
     <button id="new-list" title="Nowa lista" aria-label="Nowa lista">＋</button>
     <button id="menu" title="Więcej" aria-label="Więcej">⋯</button>
     <form id="add">
       <input name="product" placeholder="np. mleko, chleb, masło" autocomplete="off" required>
       <button type="button" id="mic" class="secondary" aria-label="Dyktuj" title="Dyktuj" hidden>🎤</button>
       <button>Dodaj</button>
+      <div id="suggest" aria-label="Podpowiedzi" hidden></div>
     </form>
   </header>
   <ul id="items"></ul>
   <button id="clear" class="secondary" hidden></button>
   <p id="status"></p>
+  <p id="toast" role="status" hidden><span></span> <button>Cofnij</button></p>
   <p id="busy" hidden>Czytam przepis…</p>
 </main>
 

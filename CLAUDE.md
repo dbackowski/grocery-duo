@@ -21,7 +21,9 @@ PWA z polskim interfejsem, serwowana przez jeden program w Go z bazą SQLite, ho
   zmiany w `pending`. `POST /api/sync {since, changes}` zapisuje zmiany i zwraca
   wszystko z `rev > since`. Każdy dom ma własny, rosnący licznik `rev`.
   - Konflikty: wygrywa cały rekord z nowszym `updated_at` (czas klienta w ms).
-  - Usunięcie oznacza ustawienie `deleted = 1`; wiersze nie są kasowane.
+  - Usunięcie oznacza ustawienie `deleted = 1`; wiersze nie są kasowane. Korzystają z tego „Cofnij” (`remove`)
+    i podpowiedzi przy wpisywaniu (`suggest`: historia według częstości, potem `COMMON`).
+  - Serwer przyjmuje do 500 zmian naraz, więc klient wysyła zaległe partiami (`BATCH`).
 - **Na żywo:** `GET /api/events` to SSE. Po każdej zmianie wysyła `data: <rev>`, a
   klient wtedy robi synchronizację.
 - **Offline:** `sw.js` serwuje aplikację z pamięci podręcznej (stale-while-revalidate).
@@ -36,6 +38,8 @@ dane `{dept}`. Dzięki temu dom go pamięta, także offline, a zapis działu nie
 Popularne produkty mają dział od razu, z wbudowanego słowniczka `COMMON` (rekord `dept` ma pierwszeństwo).
 Po każdej synchronizacji `classify` pyta o nieznane produkty `POST /api/departments` (Claude); ręczny wybór jest pod ✏️.
 Bez klucza AI nieznane produkty są w „Inne”, a gdy wszystkie produkty tam są, lista nie ma nagłówków.
+
+**Tryb zakupów (🛒):** Screen Wake Lock, włączany ręcznie, gaśnie po 30 minutach bez dotknięcia ekranu.
 
 Dane produktu: `{list_id, name, checked, added}`. Dane listy: `{name, added}`.
 
