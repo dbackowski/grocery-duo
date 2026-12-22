@@ -32,7 +32,10 @@ Testy:
 
 ```bash
 go test ./...
+node e2e/app.test.mjs   # w przeglądarce, potrzebny Chrome
 ```
+
+GitHub uruchamia oba testy przy każdym pushu.
 
 ## Konfiguracja
 

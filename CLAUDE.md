@@ -8,6 +8,8 @@ PWA z polskim interfejsem, serwowana przez jeden program w Go z bazą SQLite, ho
 - `main.go`: cały serwer, czyli API, logowanie, synchronizacja i SSE; wbudowuje pliki z `web/`
 - `main_test.go`: test synchronizacji od początku do końca (dwa telefony i obcy dom)
 - `web/`: aplikacja PWA w zwykłym JS, bez kroku budowania (`app.js`, `sw.js`, `manifest.json`)
+- `e2e/app.test.mjs`: test aplikacji w headless Chrome przez protokół DevTools; odpowiedzi AI są podstawione w stronie
+- `.github/workflows/test.yml`: oba testy przy każdym pushu
 
 ## Jak to działa
 
@@ -27,7 +29,7 @@ PWA z polskim interfejsem, serwowana przez jeden program w Go z bazą SQLite, ho
 - **Na żywo:** `GET /api/events` to SSE. Po każdej zmianie wysyła `data: <rev>`, a
   klient wtedy robi synchronizację.
 - **Offline:** `sw.js` serwuje aplikację z pamięci podręcznej (stale-while-revalidate).
-  Nowa wersja aplikacji pojawia się przy kolejnym uruchomieniu.
+  Gdy w tle przyjdzie zmieniony plik, `sw.js` wysyła stronom `update`, a aplikacja proponuje odświeżenie.
 
 Produkty są w `render()` grupowane według działów, a w dziale sortowane alfabetycznie (po polsku); kupione
 zostają na dole, bez podziału. Dodany lub zmieniony produkt jest przewijany na ekran i podświetlany (`show`).
@@ -36,6 +38,7 @@ zostają na dole, bez podziału. Dodany lub zmieniony produkt jest przewijany na
 Dział należy do nazwy produktu bez ilości, a nie do pozycji na liście: rekord kind `dept`, id `dept:<produkt>`,
 dane `{dept}`. Dzięki temu dom go pamięta, także offline, a zapis działu nie nadpisze odhaczenia z drugiego telefonu.
 Popularne produkty mają dział od razu, z wbudowanego słowniczka `COMMON` (rekord `dept` ma pierwszeństwo).
+Logi Claude (`parse:`, `recipe:`, `departments:`) podają same liczby i czas, bez nazw produktów.
 Po każdej synchronizacji `classify` pyta o nieznane produkty `POST /api/departments` (Claude); ręczny wybór jest pod ✏️.
 Bez klucza AI nieznane produkty są w „Inne”, a gdy wszystkie produkty tam są, lista nie ma nagłówków.
 
@@ -48,6 +51,7 @@ Dane produktu: `{list_id, name, checked, added}`. Dane listy: `{name, added}`.
 ```sh
 export GOCACHE=$TMPDIR/gocache   # potrzebne w piaskownicy Claude
 go test ./...
+node e2e/app.test.mjs            # test w przeglądarce (headless Chrome, bez npm); SHOTS=katalog zapisuje zrzuty
 go run .                         # http://localhost:8080, baza w ./grocery.db
 fly deploy
 ```

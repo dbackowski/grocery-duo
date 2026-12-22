@@ -512,11 +512,13 @@ func (s *server) parse(w http.ResponseWriter, r *http.Request, hh string) {
 	var out struct {
 		Items []string `json:"items"`
 	}
+	began := time.Now()
 	if err := s.claude(r.Context(), parsePrompt, req.Text, parseSchema, &out); err != nil || out.Items == nil {
 		log.Printf("parse: %v", err)
 		http.Error(w, "AI failed", http.StatusBadGateway)
 		return
 	}
+	log.Printf("parse: %d items in %s", len(out.Items), time.Since(began).Round(time.Millisecond))
 	writeJSON(w, out)
 }
 
@@ -574,6 +576,7 @@ func (s *server) departments(w http.ResponseWriter, r *http.Request, hh string) 
 			Department string `json:"department"`
 		} `json:"items"`
 	}
+	began := time.Now()
 	if err := s.claude(r.Context(), departmentsPrompt, list.String(), departmentsSchema, &out); err != nil {
 		log.Printf("departments: %v", err)
 		http.Error(w, "AI failed", http.StatusBadGateway)
@@ -585,6 +588,7 @@ func (s *server) departments(w http.ResponseWriter, r *http.Request, hh string) 
 			found[req.Names[it.N-1]] = it.Department
 		}
 	}
+	log.Printf("departments: %d asked, %d answered in %s", len(req.Names), len(found), time.Since(began).Round(time.Millisecond))
 	writeJSON(w, map[string]any{"departments": found})
 }
 
@@ -669,6 +673,8 @@ func (s *server) recipe(w http.ResponseWriter, r *http.Request, hh string) {
 		http.Error(w, "url or text required", http.StatusBadRequest)
 		return
 	}
+	// For the log: the page without the shopping list.
+	recipe := content
 	if len(req.Existing) > 300 { // the rest simply goes unmatched
 		req.Existing = req.Existing[:300]
 	}
@@ -683,13 +689,14 @@ func (s *server) recipe(w http.ResponseWriter, r *http.Request, hh string) {
 		Title string       `json:"title"`
 		Items []recipeItem `json:"items"`
 	}
+	began := time.Now()
 	if err := s.claude(r.Context(), recipePrompt, content, recipeSchema, &out); err != nil {
 		log.Printf("recipe: %v", err)
 		http.Error(w, "AI failed", http.StatusBadGateway)
 		return
 	}
 	if len(out.Items) == 0 {
-		log.Printf("recipe: no ingredients found; content starts %.300q", content)
+		log.Printf("recipe: no ingredients found; content starts %.300q", recipe)
 		http.Error(w, "no ingredients found", http.StatusUnprocessableEntity)
 		return
 	}
@@ -701,6 +708,21 @@ func (s *server) recipe(w http.ResponseWriter, r *http.Request, hh string) {
 		}
 		it.Match = 0
 	}
+	// Counts only, no product names: enough to tell whether matching works.
+	var matched, staples, withAmount int
+	for _, it := range out.Items {
+		if it.ExistingID != "" {
+			matched++
+		}
+		if it.Staple {
+			staples++
+		}
+		if it.Amount != "" {
+			withAmount++
+		}
+	}
+	log.Printf("recipe: %d items (%d with amount, %d staples), %d matched to the list of %d, in %s",
+		len(out.Items), withAmount, staples, matched, len(req.Existing), time.Since(began).Round(time.Millisecond))
 	writeJSON(w, out)
 }
 

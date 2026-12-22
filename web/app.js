@@ -512,20 +512,22 @@ $('#mic').onclick = () => {
   listening.start();
 };
 
-// toast shows a short message at the bottom, with an undo button when there is something to undo.
-let undo = null, toastTimer;
-function toast(text, onUndo = null) {
-  undo = onUndo;
+// toast shows a short message at the bottom, optionally with a button (undo by
+// default). A message for which ms is 0 stays until the button is used.
+let toastAction = null, toastTimer;
+function toast(text, action = null, label = 'Cofnij', ms = action ? 8000 : 3000) {
+  toastAction = action;
   $('#toast span').textContent = text;
-  $('#toast button').hidden = !undo;
+  $('#toast button').textContent = label;
+  $('#toast button').hidden = !action;
   $('#toast').hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('#toast').hidden = true, undo ? 8000 : 3000);
+  if (ms) toastTimer = setTimeout(() => $('#toast').hidden = true, ms);
 }
 $('#toast button').onclick = () => {
   $('#toast').hidden = true;
-  undo?.();
-  undo = null;
+  toastAction?.();
+  toastAction = null;
 };
 
 // remove deletes records and offers to bring them back.
@@ -681,7 +683,13 @@ if (st.household && (shared.has('url') || shared.has('text'))) {
   importRecipe({ url, text });
 }
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js');
+  // sw.js found a newer version on the server and already cached it.
+  navigator.serviceWorker.onmessage = e => {
+    if (e.data === 'update') toast('Jest nowa wersja aplikacji', () => location.reload(), 'Odśwież', 0);
+  };
+}
 render();
 if (st.household) {
   connect();
