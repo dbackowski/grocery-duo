@@ -1,5 +1,7 @@
 # Grocery Duo
 
+[![Testy](https://github.com/dbackowski/grocery-duo/actions/workflows/test.yml/badge.svg)](https://github.com/dbackowski/grocery-duo/actions/workflows/test.yml)
+
 Wspólna lista zakupów dla domu. Zmiany jednej osoby od razu widać na telefonie drugiej, a w sklepie bez zasięgu aplikacja działa offline.
 
 Grocery Duo to aplikacja webowa (PWA), którą instaluje się z Chrome na ekranie głównym telefonu. Nie trzeba Sklepu Play ani Android Studio. Całość to jeden program w Go z bazą SQLite.
