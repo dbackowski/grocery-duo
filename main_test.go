@@ -85,6 +85,17 @@ func TestSyncBetweenTwoPhones(t *testing.T) {
 	}
 	stranger.post("/api/households", map[string]string{"name": "Obcy"})
 
+	// Every launch renews the cookie: browsers drop it after 400 days.
+	meReq, _ := http.NewRequest("GET", ts.URL+"/api/me", nil)
+	meReq.AddCookie(me.cookie)
+	res, err := http.DefaultClient.Do(meReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := res.Cookies(); len(c) != 1 || c[0].Value != me.cookie.Value || c[0].MaxAge != 400*24*3600 {
+		t.Fatalf("cookie not renewed: %+v", c)
+	}
+
 	// Live updates: the wife listens while I add milk.
 	req, _ := http.NewRequest("GET", ts.URL+"/api/events", nil)
 	req.AddCookie(wife.cookie)
@@ -151,6 +162,12 @@ func TestSyncBetweenTwoPhones(t *testing.T) {
 	// MAX_HOUSEHOLDS caps sign-ups.
 	if res := (&phone{t: t, url: ts.URL}).post("/api/households", map[string]string{"name": "X"}); res.StatusCode != 403 {
 		t.Fatalf("household cap: want 403, got %d", res.StatusCode)
+	}
+
+	// A database error is not a 401, which would log the phone out.
+	db.Close()
+	if res := me.post("/api/sync", map[string]any{}); res.StatusCode != 500 {
+		t.Fatalf("broken database: want 500, got %d", res.StatusCode)
 	}
 }
 

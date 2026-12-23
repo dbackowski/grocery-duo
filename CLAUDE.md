@@ -15,14 +15,19 @@ PWA z polskim interfejsem, serwowana przez jeden program w Go z bazą SQLite, ho
 
 - **Logowanie:** bez kont. `POST /api/households` tworzy dom i zwraca 8-znakowy
   kod zaproszenia, a `POST /api/join` z tym kodem dodaje urządzenie. Każde urządzenie
-  dostaje długoterminowe ciasteczko HttpOnly; w bazie trzymamy tylko jego skrót sha256.
+  dostaje ciasteczko HttpOnly na 400 dni (limit Chrome), które `GET /api/me` odnawia przy każdym
+  uruchomieniu; w bazie trzymamy tylko jego skrót sha256.
+  Po 401 `logout` zostawia listy w telefonie i podpowiada kod. `enter` wysyła je ponownie,
+  a gdy to inny dom, najpierw pyta.
   `MAX_HOUSEHOLDS` (domyślnie 1) ogranicza zakładanie domów, a nieudane próby dołączenia
   są ograniczone do 20 na minutę.
 - **Synchronizacja:** serwer to prosty magazyn rekordów (tabela `records`: id, kind `list|item|dept`,
   `data` w JSON). Klient sam nadaje UUID, trzyma wszystko w localStorage i kolejkuje
   zmiany w `pending`. `POST /api/sync {since, changes}` zapisuje zmiany i zwraca
   wszystko z `rev > since`. Każdy dom ma własny, rosnący licznik `rev`.
-  - Konflikty: wygrywa cały rekord z nowszym `updated_at` (czas klienta w ms).
+  - Konflikty: wygrywa cały rekord z nowszym `updated_at` (czas klienta w ms). `put` daje zawsze czas późniejszy
+    niż w zastępowanej wersji, więc różnica zegarów nie gubi zmian. Rekord bez zmiany w `pending` przyjmuje wersję serwera.
+  - Jeden za duży rekord (ponad 4 KB) odrzuca całą partię, dlatego `put` skraca nazwy do 200 znaków.
   - Usunięcie oznacza ustawienie `deleted = 1`; wiersze nie są kasowane. Korzystają z tego „Cofnij” (`remove`)
     i podpowiedzi przy wpisywaniu (`suggest`: historia według częstości, potem `COMMON`).
   - Serwer przyjmuje do 500 zmian naraz, więc klient wysyła zaległe partiami (`BATCH`).

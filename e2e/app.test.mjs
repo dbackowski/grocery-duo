@@ -190,5 +190,35 @@ try {
   await ev(`document.querySelector('#toast button').click()`); await sleep(2500);
   check('reloaded, nothing more to offer',[await toastNow(),await ev(`return getComputedStyle(document.body).fontFamily.includes('system-ui')`)],[null,true]);
   check('all synced',await ev(`await new Promise(r=>setTimeout(r,800)); return Object.keys(st.pending).length`),0);
+  // clocks that differ between phones
+  const server=()=>ev(`const r=await fetch('/api/sync',{method:'POST',body:JSON.stringify({since:0,changes:[]})}); return (await r.json()).changes.find(c=>c.id==='clock')`);
+  await ev(`put('item','clock',{list_id:st.list,name:'zegar',checked:false,added:1}); await new Promise(r=>setTimeout(r,300));
+    await fetch('/api/sync',{method:'POST',body:JSON.stringify({since:0,changes:[{...st.records.clock,data:{...st.records.clock.data,checked:true},updated_at:Date.now()+60000}]})}); await sync(); await new Promise(r=>setTimeout(r,300))`);
+  check('other phone, clock ahead: ticked',await ev(`return st.records.clock.data.checked`),true);
+  await ev(`document.querySelector('#items [data-id=clock]').click(); await new Promise(r=>setTimeout(r,300))`);
+  check('unticking it here wins',[(await server()).data.checked,await ev(`return st.records.clock.data.checked`)],[false,false]);
+  await ev(`const now=Date.now; Date.now=()=>now()+3600000; put('item','clock',{...st.records.clock.data,name:'zegarek'}); Date.now=now; await new Promise(r=>setTimeout(r,300))`);
+  check('own clock ahead: takes the time from the server',await ev(`return [st.records.clock.data.name,st.records.clock.updated_at<=Date.now()+300000]`),['zegarek',true]);
+  // a name too long for the server
+  await ev(`addItem('ż'.repeat(5000)); await new Promise(r=>setTimeout(r,300))`);
+  check('too long name: clipped and sent',await ev(`return [online,Object.keys(st.pending).length,Math.max(...live('item').map(i=>i.data.name.length))]`),[true,0,200]);
+  await ev(`st.records.big=st.pending.big={id:'big',kind:'item',data:{list_id:st.list,name:'y'.repeat(5000),checked:false,added:1},deleted:false,updated_at:Date.now()}; save()`);
+  await send('Page.reload'); await sleep(1500);
+  check('stuck by an older version: heals',await ev(`return [online,Object.keys(st.pending).length,st.records.big.data.name.length]`),[true,0,200]);
+  // logged out by the server
+  const before=await names();
+  await send('Network.clearBrowserCookies');
+  await ev(`addItem('niewysłane'); await new Promise(r=>setTimeout(r,500))`);
+  const out=()=>ev(`return [document.querySelector('#welcome').hidden,document.querySelector('#join').elements.code.value.length]`);
+  check('logged out: code filled in',await out(),[false,8]);
+  await send('Page.reload'); await sleep(1500); check('still there after reopening',await out(),[false,8]);
+  await ev(`document.querySelector('#join').requestSubmit(); await new Promise(r=>setTimeout(r,1500))`);
+  check('joined again: nothing lost',[await names(),await ev(`return [online,Object.keys(st.pending).length]`)],[[...before,'- niewysłane'].sort(),[true,0]]);
+  // another household gets the old lists only if the user agrees
+  const other=yes=>ev(`logout(); window.asks=0; window.confirm=()=>{asks++; return ${yes}}; const real=window.realFetch??=fetch; let sent=0;
+    window.fetch=async(u,o)=>u==='/api/join'?new Response(JSON.stringify({name:'Inny',invite_code:'OTHER${yes}'})):u==='/api/sync'?(sent+=JSON.parse(o.body).changes.length,new Response(JSON.stringify({rev:0,changes:[]}))):real(u,o);
+    await enter('/api/join',{code:'x'}); await new Promise(r=>setTimeout(r,500)); return [asks,sent>0,live('list').length>0]`);
+  check('other household: agreed',await other(true),[1,true,true]);
+  check('other household: refused',await other(false),[1,false,false]);
 } catch(e){fail++;console.log('ERROR',e.message)} finally {srv.kill();ch.kill();await sleep(500);rmSync(dir,{recursive:true,force:true})}
 process.exit(fail?1:0);

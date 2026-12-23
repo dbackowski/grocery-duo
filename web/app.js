@@ -11,9 +11,15 @@ let st = JSON.parse(localStorage.getItem(KEY) || 'null') || fresh();
 let online = true;
 const save = () => localStorage.setItem(KEY, JSON.stringify(st));
 
-// put records a local change and schedules it for sync.
+// The server takes up to 4 KB per record and refuses the whole batch if one is bigger.
+const clip = data => data.name ? { ...data, name: [...data.name].slice(0, 200).join('') } : data;
+for (const r of Object.values(st.pending)) r.data = clip(r.data); // left by a version that did not clip
+
+// put records a local change and schedules it for sync. The change is always newer than
+// the version it replaces, even if that one came from a phone whose clock runs ahead.
 function put(kind, id, data, deleted = false) {
-  st.records[id] = st.pending[id] = { id, kind, data, deleted, updated_at: Date.now() };
+  const updated_at = Math.max(Date.now(), (st.records[id]?.updated_at ?? 0) + 1);
+  st.records[id] = st.pending[id] = { id, kind, data: clip(data), deleted, updated_at };
   save();
   render();
   sync();
@@ -45,8 +51,8 @@ async function sync() {
     const out = await res.json();
     for (const r of sent) if (st.pending[r.id] === r) delete st.pending[r.id]; // unless edited meanwhile
     for (const r of out.changes) {
-      const mine = st.records[r.id];
-      if (!mine || r.updated_at >= mine.updated_at) st.records[r.id] = r;
+      // The server's version counts, unless a newer change is still waiting to be sent.
+      if (!st.pending[r.id] || r.updated_at >= st.records[r.id].updated_at) st.records[r.id] = r;
     }
     if (sent.length === BATCH) again = true; // there may be more
     st.rev = out.rev;
@@ -70,11 +76,15 @@ function connect() {
   events.onmessage = sync;  // the other phone changed something
 }
 
+// logout runs when the server no longer knows this phone. The lists stay here: they may hold
+// unsent changes or, if the server lost its database, be the only copy. `enter` picks them up.
 function logout() {
   events?.close();
-  localStorage.removeItem(KEY);
-  st = fresh();
+  st.left = st.household ?? st.left;
+  st.household = null;
+  save();
   render();
+  $('#welcome-error').textContent = 'Serwer wylogował ten telefon. Dołącz ponownie kodem, listy są nadal zapisane.';
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -95,8 +105,11 @@ async function enter(path, body, err403) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error((res.status === 403 && err403) || errors[res.status] || await res.text());
-    st = fresh();
-    st.household = await res.json();
+    const household = await res.json();
+    // Back after a logout: send everything again, the server keeps whatever is newer there.
+    const keep = household.invite_code === st.left?.invite_code
+      || (live('list').length && confirm(`Na tym telefonie są listy z domu „${st.left?.name}”. Dodać je do domu „${household.name}”?`));
+    st = { ...fresh(), household, ...(keep && { records: st.records, pending: { ...st.records }, list: st.list }) };
     save();
     connect();
     await sync();
@@ -110,7 +123,7 @@ async function enter(path, body, err403) {
 $('#create').onsubmit = async e => {
   e.preventDefault();
   if (await enter('/api/households', { name: e.target.elements.title.value.trim() },
-    'Na tym serwerze nie można założyć kolejnego domu.')) newList('Zakupy');
+    'Na tym serwerze nie można założyć kolejnego domu.') && !live('list').length) newList('Zakupy');
 };
 
 $('#join').onsubmit = e => {
@@ -640,6 +653,7 @@ function flash(id) {
 function render() {
   $('#welcome').hidden = !!st.household;
   $('#home').hidden = !st.household;
+  $('#join').elements.code.defaultValue = st.left?.invite_code ?? '';
   if (!st.household) return;
 
   const lists = live('list');

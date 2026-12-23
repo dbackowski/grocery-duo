@@ -154,12 +154,17 @@ func (s *server) newDevice(w http.ResponseWriter, r *http.Request, householdID s
 		hash(token), householdID, time.Now().UnixMilli()); err != nil {
 		return err
 	}
+	setCookie(w, r, token)
+	return nil
+}
+
+// setCookie stores the token for 400 days, the most Chrome allows; me renews it on every launch.
+func setCookie(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: token, Path: "/", MaxAge: 10 * 365 * 24 * 3600,
+		Name: cookieName, Value: token, Path: "/", MaxAge: 400 * 24 * 3600,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
 	})
-	return nil
 }
 
 func (s *server) auth(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
@@ -170,8 +175,13 @@ func (s *server) auth(next func(http.ResponseWriter, *http.Request, string)) htt
 			return
 		}
 		var hh string
-		if err := s.db.QueryRow(`SELECT household_id FROM devices WHERE token_hash = ?`, hash(c.Value)).Scan(&hh); err != nil {
+		err = s.db.QueryRow(`SELECT household_id FROM devices WHERE token_hash = ?`, hash(c.Value)).Scan(&hh)
+		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if err != nil { // not a 401: that would log the phone out
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		next(w, r, hh)
@@ -267,6 +277,9 @@ func (s *server) join(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) me(w http.ResponseWriter, r *http.Request, hh string) {
+	if c, err := r.Cookie(cookieName); err == nil {
+		setCookie(w, r, c.Value)
+	}
 	var name, code string
 	s.db.QueryRow(`SELECT name, invite_code FROM households WHERE id = ?`, hh).Scan(&name, &code)
 	writeJSON(w, map[string]string{"name": name, "invite_code": code})
@@ -281,10 +294,9 @@ func validate(c *record) error {
 	case len(c.Data) > 4096 || !json.Valid(c.Data) || c.Data[0] != '{':
 		return errors.New("data must be a JSON object up to 4 KB")
 	}
-	// A clock far in the future would make a record unbeatable forever.
-	if now := time.Now().UnixMilli(); c.UpdatedAt > now+5*60*1000 {
-		c.UpdatedAt = now
-	}
+	// A clock far in the future would make a record unbeatable for long. Cut to the limit, not to
+	// now: the stored version may be slightly in the future too and would beat this newer change.
+	c.UpdatedAt = min(c.UpdatedAt, time.Now().Add(5*time.Minute).UnixMilli())
 	return nil
 }
 
