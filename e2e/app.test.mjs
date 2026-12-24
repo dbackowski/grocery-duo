@@ -138,6 +138,12 @@ try {
   check('suggest: no accents',(await typing('zwir')),['żwirek dla kota']);
   check('suggest: later word, after comma',(await typing('chleb, kota')).includes('żwirek dla kota'),true);
   check('suggest: one letter, nothing',await typing('m'),[]);
+  await ev(`const add=n=>{const id=crypto.randomUUID(); put('item',id,{list_id:st.list,name:n,checked:false,added:1}); put('item',id,st.records[id].data,true)};
+    ['mleko masło chleb','mleko masło chleb','Mleko 2 l i chleb','maslo, topinambur, chleb','chleb na zakwasie','ser feta','ser mozzarella','ser mozzarella'].forEach(add)`);
+  { const g=await typing('ch'); check('suggest: one product each',[g.filter(n=>/mleko|masło|maslo/i.test(n)),g.includes('chleb'),g.includes('chleb na zakwasie')],[[],true,true]); }
+  check('suggest: not by the first word either',(await typing('mle')).filter(n=>n.includes('chleb')),[]);
+  { const h=await typing('ser'); check('suggest: a pair once it repeats',[h.includes('ser mozzarella'),h.includes('ser feta')],[true,false]); }
+  check('dictionary: single products',await ev(`const known=new Set([...COMMON.keys()].map(plain)); return [...COMMON.keys()].filter(n=>partsOf(n,known)>1)`),[]);
   await typing('chleb,  zwir'); await ev(`document.querySelector('#suggest button').click()`);
   check('suggest: fills in',await ev(`return [document.querySelector('#add').elements.product.value,document.activeElement.name,document.querySelector('#suggest').hidden]`),['chleb, żwirek dla kota ','product',true]);
   await typing('mle'); await ev(`scrollTo(0,0)`); await sleep(200);
@@ -195,10 +201,22 @@ try {
   await ev(`put('item','clock',{list_id:st.list,name:'zegar',checked:false,added:1}); await new Promise(r=>setTimeout(r,300));
     await fetch('/api/sync',{method:'POST',body:JSON.stringify({since:0,changes:[{...st.records.clock,data:{...st.records.clock.data,checked:true},updated_at:Date.now()+60000}]})}); await sync(); await new Promise(r=>setTimeout(r,300))`);
   check('other phone, clock ahead: ticked',await ev(`return st.records.clock.data.checked`),true);
-  await ev(`document.querySelector('#items [data-id=clock]').click(); await new Promise(r=>setTimeout(r,300))`);
+  await ev(`document.querySelector('#items [data-id=clock] .name').click(); await new Promise(r=>setTimeout(r,300))`);
   check('unticking it here wins',[(await server()).data.checked,await ev(`return st.records.clock.data.checked`)],[false,false]);
   await ev(`const now=Date.now; Date.now=()=>now()+3600000; put('item','clock',{...st.records.clock.data,name:'zegarek'}); Date.now=now; await new Promise(r=>setTimeout(r,300))`);
   check('own clock ahead: takes the time from the server',await ev(`return [st.records.clock.data.name,st.records.clock.updated_at<=Date.now()+300000]`),['zegarek',true]);
+  // keyboard and screen reader
+  const key=async(key,code,n,text)=>{for(const type of ['keyDown','keyUp']) await send('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode:n,...(type==='keyDown'&&text&&{text})}); await sleep(400)};
+  const focus=()=>ev(`const a=document.activeElement; return [a.closest('li')?.dataset.id,a.type,a.checked,st.records.clock.data.checked]`);
+  await ev(`document.querySelector('#items [data-id=clock] input').focus()`);
+  await key(' ','Space',32,' '); check('space ticks, focus stays',await focus(),['clock','checkbox',true,true]);
+  await key(' ','Space',32,' '); check('space unticks',await focus(),['clock','checkbox',false,false]);
+  { const {root}=(await send('DOM.getDocument')).result, q=async s=>(await send('Accessibility.getPartialAXTree',{nodeId:(await send('DOM.querySelector',{nodeId:root.nodeId,selector:'#items [data-id=clock] '+s})).result.nodeId,fetchRelatives:false})).result.nodes[0];
+    const box=await q('input'), edit=await q('button');
+    check('screen reader: name and state',[box.role.value,box.name.value,box.properties.find(p=>p.name==='checked').value.value,edit.name.value],['checkbox','zegarek','false','Edytuj: zegarek']); }
+  await key('Tab','Tab',9); check('tab: edit button',await ev(`return document.activeElement.className`),'edit');
+  check('whole row can be tapped',await ev(`const l=document.querySelector('#items [data-id=clock]'); l.scrollIntoView({block:'center'}); const r=l.getBoundingClientRect(); return [[r.left+2,r.top+2],[r.left+150,r.bottom-3]].map(p=>!!document.elementFromPoint(...p).closest('label'))`),[true,true]);
+  await shot('ticked');
   // a name too long for the server
   await ev(`addItem('ż'.repeat(5000)); await new Promise(r=>setTimeout(r,300))`);
   check('too long name: clipped and sent',await ev(`return [online,Object.keys(st.pending).length,Math.max(...live('item').map(i=>i.data.name.length))]`),[true,0,200]);

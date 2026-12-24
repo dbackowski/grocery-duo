@@ -29,7 +29,8 @@ PWA z polskim interfejsem, serwowana przez jeden program w Go z bazą SQLite, ho
     niż w zastępowanej wersji, więc różnica zegarów nie gubi zmian. Rekord bez zmiany w `pending` przyjmuje wersję serwera.
   - Jeden za duży rekord (ponad 4 KB) odrzuca całą partię, dlatego `put` skraca nazwy do 200 znaków.
   - Usunięcie oznacza ustawienie `deleted = 1`; wiersze nie są kasowane. Korzystają z tego „Cofnij” (`remove`)
-    i podpowiedzi przy wpisywaniu (`suggest`: historia według częstości, potem `COMMON`).
+    i podpowiedzi przy wpisywaniu (`suggest`: historia według częstości, potem `COMMON`;
+    nazwy złożone z kilku znanych produktów, np. „mleko masło chleb”, odsiewa `partsOf`).
   - Serwer przyjmuje do 500 zmian naraz, więc klient wysyła zaległe partiami (`BATCH`).
 - **Na żywo:** `GET /api/events` to SSE. Po każdej zmianie wysyła `data: <rev>`, a
   klient wtedy robi synchronizację.

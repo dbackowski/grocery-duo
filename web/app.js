@@ -336,6 +336,18 @@ $('#add').onsubmit = e => {
 // Suggestions while typing: everything ever on the lists (deleted items stay in
 // st.records), most often first, then common products. Accents are optional.
 const plain = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '');
+
+// partsOf tells how many known products a name is made of: 3 for "mleko masło chleb" typed without
+// commas, 1 for "masło orzechowe" ("orzechowe" alone is not a product).
+function partsOf(name, known) {
+  const words = plain(name).split(/[\s,]+/).filter(w => w && w !== 'i' && w !== 'oraz');
+  const most = [0]; // most[n]: the most products the first n words split into, if they do
+  for (let to = 1; to <= words.length; to++)
+    for (let from = 0; from < to; from++)
+      if (most[from] >= 0 && known.has(words.slice(from, to).join(' '))) most[to] = Math.max(most[to] ?? 0, most[from] + 1);
+  return most[words.length] ?? 1;
+}
+
 function suggest() {
   const typed = $('#add').elements.product.value.split(',').at(-1).trim();
   const q = plain(typed), found = new Map(); // product → { name, count }
@@ -347,7 +359,14 @@ function suggest() {
       if (seen) seen.count += count;
       else found.set(product, { name: withoutAmount(name), count, start: p.startsWith(q) });
     };
-    for (const r of Object.values(st.records)) if (r.kind === 'item') add(r.data.name, 1);
+    const history = Object.values(st.records).filter(r => r.kind === 'item').map(r => r.data.name);
+    for (const name of history) add(name, 1);
+    // Several products in one name are no suggestion. Two can be a real name ("ser feta"): fine once it repeats.
+    const known = new Set([...COMMON.keys(), ...history.map(productOf)].map(plain));
+    for (const [product, s] of found) {
+      const parts = partsOf(product, known);
+      if (parts > 2 || (parts === 2 && s.count < 2)) found.delete(product);
+    }
     for (const name of COMMON.keys()) add(name, 0);
   }
   const best = [...found.values()]
@@ -577,12 +596,11 @@ $('#edit').onclose = () => {
   if (dept !== editingDept) show([item.id], () => put('dept', deptId(productOf(name)), { dept }));
 };
 
-$('#items').onclick = e => {
-  const li = e.target.closest('li');
-  const item = li && st.records[li.dataset.id];
-  if (!item) return;
-  if (e.target.matches('.edit')) editItem(item);
-  else put('item', item.id, { ...item.data, checked: !item.data.checked });
+const itemAt = e => st.records[e.target.closest('li').dataset.id];
+$('#items').onclick = e => { if (e.target.matches('.edit')) editItem(itemAt(e)); };
+$('#items').onchange = e => {
+  const item = itemAt(e);
+  put('item', item.id, { ...item.data, checked: e.target.checked });
 };
 
 $('#clear').onclick = () => {
@@ -667,16 +685,18 @@ function render() {
   const todo = items.filter(i => !i.data.checked), done = items.filter(i => i.data.checked);
   const row = i => `
     <li data-id="${esc(i.id)}" class="${i.data.checked ? 'done' : ''}" ${flash(i.id)}>
-      <span class="box" aria-hidden="true">${i.data.checked ? '✓' : ''}</span>
-      <span class="name">${esc(i.data.name)}</span>
-      <button class="edit" aria-label="Edytuj">✏️</button>
+      <label><input type="checkbox" ${i.data.checked ? 'checked' : ''}><span class="name">${esc(i.data.name)}</span></label>
+      <button class="edit" aria-label="Edytuj: ${esc(i.data.name)}">✏️</button>
     </li>`;
   const depts = new Map(todo.map(i => [i, deptOf(productOf(i.data.name)) || 'inne']));
   const groups = Object.keys(DEPTS).map(d => [DEPTS[d], todo.filter(i => depts.get(i) === d)]);
   if ([...depts.values()].some(d => d !== 'inne')) groups.push(['Kupione', done]);
   else groups.splice(0, Infinity, ['', [...todo, ...done]]); // nothing sorted into departments: a plain list
+  const focused = document.activeElement.closest('#items li') && document.activeElement;
   $('#items').innerHTML = groups.filter(([, list]) => list.length)
     .map(([name, list]) => (name && `<li class="dept">${name}</li>`) + list.map(row).join('')).join('');
+  // Redrawing drops the focus: give it back, so the keyboard and screen readers stay at the same item.
+  if (focused) $(`#items [data-id="${CSS.escape(focused.closest('li').dataset.id)}"] ${focused.localName}`)?.focus({ preventScroll: true });
   $('#clear').hidden = !done.length;
   $('#clear').textContent = `Usuń kupione (${done.length})`;
 
